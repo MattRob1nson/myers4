@@ -132,3 +132,27 @@ def test_env_loader_keeps_quoted_backslashes(tmp_path: Path) -> None:
         check=True,
     )
     assert result.stdout == "Hdd:\\Games\\$(false)|a-b"
+
+
+def test_report_leaves_out_secrets(tmp_path: Path) -> None:
+    root, bin_dir = tmp_path / "root", tmp_path / "bin"
+    (root / "etc/myers4").mkdir(parents=True)
+    bin_dir.mkdir()
+    old, new, discord = "old-token-" + "a" * 30, "new-token-" + "b" * 30, "discord-" + "c" * 40
+    (root / "etc/myers4/controller.marker").write_text("user_created=0\n")
+    (root / "etc/myers4/controller.env").write_text(
+        f"MYERS4_AGENT_TOKENS={new},{old}\nMYERS4_DISCORD_TOKEN='{discord}'\n"
+    )
+    journal = bin_dir / "journalctl"
+    journal.write_text(f"#!/bin/sh\necho 'log {old} {new} {discord} end'\n")
+    journal.chmod(0o755)
+    out = tmp_path / "report.txt"
+    env = {**os.environ, "MYERS4_ROOT": str(root), "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    result = subprocess.run(
+        ["bash", str(DEPLOY / "report.sh"), str(out)], env=env, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    text = out.read_text()
+    assert "log [removed] [removed] [removed] end" in text
+    assert not any(secret in text for secret in (old, new, discord))
+    assert out.stat().st_mode & 0o077 == 0

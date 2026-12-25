@@ -4,16 +4,43 @@ Nothing here has been run on a console, a Raspberry Pi or against Discord. The
 "you should see" lines say what the code is written to do. Where a console step
 behaves differently, write down what happened.
 
-Three machines, set up in this order:
+There are three machines. Do them in this order, because the console carries the
+risks that could stop the project:
 
-1. [Controller](#1-controller): a Debian 12 machine (Discord bot and database).
-2. [Console](#2-console): your RGH Xbox 360.
-3. [Pi agent](#3-raspberry-pi-agent): a Raspberry Pi on the same home network as the console.
+1. [Get ready](#0-get-ready), then [Console](#2-console) and stages A to D of the
+   [test plan](test-plan.md). Stop and report if a stage fails.
+2. [Controller](#1-controller): your Debian 12 server (Discord bot and database).
+3. [Pi agent](#3-raspberry-pi-agent), then the remaining stages of the test plan.
 
-Before you start, copy this project folder to the controller and to the Pi.
-Run the commands from inside that folder.
+The game works without the controller and the Pi.
 
-## 0. Make two secrets ready
+## 0. Get ready
+
+### The project folder
+
+Use a Linux machine: the Pi is ideal, because it needs the folder anyway.
+Commands below are run inside the project folder.
+
+    sudo apt update
+    sudo apt install git make unzip python3 python3-pytest
+    unzip myers4-source.zip
+    cd myers4
+    python3 --version
+    make check
+
+You should see Python 3.11 or newer and a line ending in `passed`. To put the zip on
+another machine: `scp myers4-source.zip user@machine:`.
+
+### Shopping list for the console tests
+
+| Needed | For |
+|---|---|
+| RGH console with XBDM and DashLaunch, wired network | hosting. It **only spectates**, so it never counts as a player |
+| One stock console with its own copy of CoD4 | stages B to D (you against the bot) |
+| A second stock console with its own copy, and a second person | stage E (two players). Without it, mark stage E "not run" |
+| All consoles on the same home network, same CoD4 release and update | System Link |
+
+### Secrets for the controller (skip until you reach section 1)
 
 1. Token shared by the controller and the Pi. Run this, and type or paste the
    result straight into both settings files (steps 1 and 3). Do not save it
@@ -33,8 +60,10 @@ Run the commands from inside that folder.
 
 ## 1. Controller
 
-The Pi must reach it over HTTPS. You need either an existing reverse proxy with
-a certificate, or your own certificate for the controller itself.
+The Pi must reach it over HTTPS. Choose one now:
+
+* **Way A:** you already run nginx or Caddy there and have a domain name.
+* **Way B:** no domain or proxy. The controller uses a certificate you make yourself.
 
 1. Install what the installer needs.
 
@@ -66,19 +95,48 @@ a certificate, or your own certificate for the controller itself.
    `last sync: never` (so the script ends with an error until the Pi is set up).
    In Discord, `/help` should answer.
 
-6. Add the reverse proxy block by hand, using
-   [nginx.conf.example](../deploy/controller/nginx.conf.example) or
-   [Caddyfile.example](../deploy/controller/Caddyfile.example) with your own name
-   and certificate. The installer never edits a proxy or firewall.
+6. Make it reachable over HTTPS.
 
-   Check from another machine (use your name):
+   **Way A, existing proxy.** Add the block from
+   [nginx.conf.example](../deploy/controller/nginx.conf.example) or
+   [Caddyfile.example](../deploy/controller/Caddyfile.example) by hand, with your
+   own name and certificate, and reload the proxy. The installer never edits a proxy.
+   With nginx run `sudo nginx -t` before reloading.
+
+   **Way B, own certificate.** Replace `SERVER_ADDRESS` with the server's public IP
+   address in the first line, then run the rest as they are.
+
+       ADDR=SERVER_ADDRESS
+       sudo openssl req -x509 -newkey rsa:3072 -nodes -days 3650 \
+           -keyout /etc/myers4/controller-key.pem -out /etc/myers4/controller-cert.pem \
+           -subj "/CN=myers4" -addext "subjectAltName=IP:$ADDR" \
+           -addext "keyUsage=critical,digitalSignature,keyCertSign"
+       sudo chown root:myers4 /etc/myers4/controller-key.pem
+       sudo chmod 640 /etc/myers4/controller-key.pem
+       sudo chmod 644 /etc/myers4/controller-cert.pem
+
+   In `/etc/myers4/controller.env` set these four, then restart.
+
+       MYERS4_LISTEN_HOST=0.0.0.0
+       MYERS4_LISTEN_PORT=8787
+       MYERS4_TLS_CERT=/etc/myers4/controller-cert.pem
+       MYERS4_TLS_KEY=/etc/myers4/controller-key.pem
+
+       sudo systemctl restart myers4-controller
+
+   Allow incoming TCP 8787 in the firewall you use (for example
+   `sudo ufw allow 8787/tcp`, and the Hetzner firewall if you have one). If your home
+   address is fixed, allow only that address.
+
+7. Check from another machine. Way A (your name):
 
        curl -s -o /dev/null -w '%{http_code}\n' https://myers4.example.com/v1/agent/sync
 
-   You should see `405` (the address is reached; only POST is accepted).
+   Way B: copy `controller-cert.pem` (not the key) there first, then
 
-   Without a proxy: set `MYERS4_LISTEN_HOST`, `MYERS4_TLS_CERT` and
-   `MYERS4_TLS_KEY` instead. The key must be readable by the `myers4` user.
+       curl -s --cacert controller-cert.pem -o /dev/null -w '%{http_code}\n' https://SERVER_ADDRESS:8787/v1/agent/sync
+
+   You should see `405`: the address is reached, and only POST is accepted.
 
 A database backup is taken daily into `/var/lib/myers4/backups` (newest 7 kept).
 It is on the same disk, so copy it elsewhere if you care about the history.
@@ -93,30 +151,58 @@ online match (`onlinegame`), and no authorised way to join this host over Xbox
 Live is known. See [research](xbox-tu4-research.md#official-xbox-live-joining).
 
 1. Back up first: saves, `launch.ini` and your CoD4 game folder.
-2. Make a **separate clean copy** of the CoD4 game folder (USA/Europe release)
-   and do everything below in the copy. Never change the original.
-3. Install title update **TU4** for USA/Europe.
-4. Install **CoD Xe r351** as a DashLaunch plugin, following
-   [the CoD Xe Xbox 360 guide](https://codxenon.dev/guides/codxe/xbox-360/).
-   Use release `r351`, not a newer one (see [decisions](decisions.md)).
-5. Install the CoD Xe fastfile package for CoD4 into the game copy. The
-   [Bot Warfare guide](https://codxenon.dev/guides/iw3/bot-warfare/) links to it.
-   You should end up with `codxe_common_mp.ff` and `codxe_ui_mp.ff` installed
-   where that package says. Do not install Bot Warfare separately: the next step
-   includes the parts used.
-6. On a computer with Python, git and internet, build the mod.
+2. In DashLaunch, check these and save if you change them. Note the old values.
+   * `liveblock` is enabled, so the console cannot reach Xbox Live.
+   * `xbdm.xex` is one of the plugins (needed only for the Pi).
+   * `dumpfile` is set, for example `Hdd:\crashlog.txt`. A crash then leaves a log.
+3. Make a **separate clean copy** of the CoD4 game folder (USA/Europe release) and
+   do everything below in the copy. It must be a plain folder containing
+   `default_mp.xex`, not an ISO or Games on Demand package
+   ([guide](https://codxenon.dev/guides/prepare-game-files/)).
+4. Title update **TU4**. You said this is installed. To check or repair it: the file is
+   `TU_10LC1V6_0000004000000.0000000000101`, it belongs in `Hdd1:\Cache`, keep its name,
+   and reboot afterwards
+   ([guide](https://codxenon.dev/guides/title-updates/xbox-360/)).
+5. Install **CoD Xe r351**:
+   1. Download `codxe.xex` from the
+      [r351 release page](https://github.com/michaeloliverx/codxe/releases/tag/r351).
+      Not a newer release (see [decisions](decisions.md)).
+   2. Copy it to the console, for example to `Hdd:\Plugins\codxe.xex`.
+   3. In DashLaunch set it as a free plugin slot, save, and reboot
+      ([guide](https://codxenon.dev/guides/codxe/xbox-360/)).
+6. Install the CoD Xe fastfiles. Download
+   [codxe-iw3-fastfiles-v0.1.0.zip](https://downloads.codxenon.dev/codxe-iw3-fastfiles-v0.1.0.zip),
+   extract it, and copy its `_codxe` folder into the game copy, merging folders. You can
+   leave out `_codxe\usermaps` (custom maps). You need:
+
+       <game copy>\_codxe\zone\codxe_common_mp.ff
+       <game copy>\_codxe\zone\codxe_ui_mp.ff
+
+   Their guide asks for "the latest" CoD Xe. `r351` was the latest tagged release when
+   this was written, but the pair was not tested here.
+7. Build the mod on the machine from section 0.
 
        make mod
 
-   You should see `built dist/myers4-1.0.0.zip`. It fetches Bot Warfare for your
-   private use; do not redistribute the result.
-7. Copy the `_codxe` folder from `dist/` into the game copy. You should then
-   have `<game copy>\_codxe\mods\myers4\`.
-8. Start the game copy. In the main menu choose **Mods**, then **Myers4**.
-9. Open a **System Link** lobby: game type **Team Deathmatch**, first map
-   **Crash**. Start the match.
-10. Leave the host alone. It only spectates and never becomes a player. Other
-    players join over System Link.
+   You should see `built dist/myers4-1.0.0.zip`. Two `endless loop` warnings from Bot
+   Warfare are normal. Do not install Bot Warfare separately, and do not share the result.
+8. Copy the `_codxe` folder from `dist/` into the game copy, merging again. Check that
+   you now have:
+
+       <game copy>\_codxe\mods\myers4\MANIFEST.sha256
+       <game copy>\_codxe\mods\myers4\maps\mp\gametypes\_callbacksetup.gsc
+       <game copy>\_codxe\mods\myers4\config\myers4.cfg
+
+9. Start the game copy (multiplayer). In the main menu choose **Mods**, then **Myers4**.
+   The top left should then name the mod.
+10. Choose **System Link**, create a game: type **Team Deathmatch**, first map **Crash**.
+    Start the match.
+11. Leave the host alone. Other consoles choose **System Link** in the CoD4 multiplayer
+    menu and join from the list. No changes are made on them. They may stay signed in to
+    their normal profiles.
+
+To change a setting, edit `config/myers4.cfg` in the mod folder. It is read at each map
+load. For quick tests use `round_seconds=180`.
 
 What the screen should show (expected, not yet observed):
 
@@ -164,8 +250,12 @@ console, so keep it on a network you trust.
 
        sudoedit /etc/myers4/agent.env
 
-   With a private certificate authority, copy its certificate to
-   `/etc/myers4/controller-ca.pem` (`sudo chmod 644`) and set `MYERS4_CA_FILE`.
+   With way B, copy the controller's certificate to the Pi and point to it:
+
+       sudo install -m 644 controller-cert.pem /etc/myers4/controller-ca.pem
+
+       MYERS4_CONTROLLER_URL=https://SERVER_ADDRESS:8787
+       MYERS4_CA_FILE=/etc/myers4/controller-ca.pem
 
 4. With the mod running a System Link match, do the read-only console check.
 
@@ -196,6 +286,8 @@ console, so keep it on a network you trust.
 | `link title_not_running` | CoD4 is not the running game |
 | `link mod_missing` | mod not chosen, wrong `MYERS4_MOD_PATH` |
 | `link game_stalled` | the game froze; a person restarts it and opens the lobby |
+
+To report a problem, see [the test plan](test-plan.md#reporting-a-problem).
 
 To upgrade, run the install script again from the newer project folder. Settings
 and the database are kept. To undo, see [rollback](rollback.md).

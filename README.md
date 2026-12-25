@@ -35,8 +35,9 @@ Warfare has no licence file and is fetched by you for private use.
 
 ## Install
 
-1. [Deployment](docs/deployment.md): controller, console, Pi.
-2. [Rollback and recovery](docs/rollback.md): also token rotation and backups.
+1. [Deployment](docs/deployment.md): get ready, console, then server and Pi.
+1. [Test plan](docs/test-plan.md): do it stage by stage.
+1. [Rollback and recovery](docs/rollback.md): also token rotation and backups.
 
 Health check on an installed machine: `sudo bash deploy/health.sh`.
 
@@ -56,7 +57,8 @@ Health check on an installed machine: `sudo bash deploy/health.sh`.
 
 * [Protocol](docs/protocol.md)
 * [Console research: what is read in source and what is unknown](docs/xbox-tu4-research.md)
-* [Validation: results and the console test plan](docs/validation.md)
+* [Test plan: what to do and what to report](docs/test-plan.md)
+* [Validation: results so far](docs/validation.md)
 * [Decisions](docs/decisions.md)
 * [Third-party components](THIRD_PARTY.md)
 * [Licence](LICENSE)
