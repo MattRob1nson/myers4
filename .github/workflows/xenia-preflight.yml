@@ -54,7 +54,7 @@ jobs:
             std::printf("EnumWarpAdapter: 0x%08lx\n", (unsigned long)hr);
             if (FAILED(hr)) return 2;
             DXGI_ADAPTER_DESC desc{};
-            if (SUCCEEDED(warp->GetDesc(&desc))) std::wprintf(L"WARP adapter: %ls\n", desc.Description);
+            if (SUCCEEDED(warp->GetDesc(&desc))) std::printf("WARP vendor: 0x%x, device: 0x%x\n", desc.VendorId, desc.DeviceId);
             hr = D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device));
             std::printf("D3D12CreateDevice: 0x%08lx\n", (unsigned long)hr);
             if (FAILED(hr)) return 3;
@@ -93,9 +93,71 @@ jobs:
           New-Item -ItemType Directory -Force $dir | Out-Null
           $release = Invoke-RestMethod -Uri "https://api.github.com/repos/xenia-canary/xenia-canary/releases/tags/$env:XENIA_TAG"
           $release.assets | Select-Object name,size,digest | ConvertTo-Json | Set-Content diagnostics/xenia-release.json
-          $assets = @($release.assets | Where-Object { $_.name -match '\.zip$' -and $_.name -notmatch 'linux|symbols|debug|pdb|mac' })
-          if ($assets.Count -ne 1) { throw "Expected one Windows ZIP; found $($assets.Count). See release metadata." }
-          $zip = Join-Path $dir 'xenia.zip'
+          $release.assets | Select-Object name,size | Format-Table | Out-Host
+          $assets = @($release.assets | Where-Object { $_.name -match '\.(zip|7z)
+          Invoke-WebRequest -Uri $assets[0].browser_download_url -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($assets[0].digest -and $assets[0].digest -ne "sha256:$hash") { throw 'Xenia archive digest mismatch' }
+          "Xenia $env:XENIA_TAG $hash" | Set-Content diagnostics/dependency-hashes.txt
+          if ($zip.EndsWith('.7z')) {
+            & 7z x $zip "-o$dir" -y
+            if ($LASTEXITCODE -ne 0) { throw '7-Zip extraction failed' }
+          } else { Expand-Archive $zip -DestinationPath $dir }
+          $exe = @(Get-ChildItem $dir -Recurse -File -Filter 'xenia*.exe' | Where-Object { $_.Name -notmatch 'debug|tool|test' })
+          if ($exe.Count -ne 1) { throw "Expected one Xenia executable; found $($exe.Count)" }
+          "XENIA_EXE=$($exe[0].FullName)" >> $env:GITHUB_ENV
+          $plugin = Join-Path $dir 'codxe.xex'
+          Invoke-WebRequest -Uri "https://github.com/michaeloliverx/codxe/releases/download/$env:CODXE_TAG/codxe.xex" -OutFile $plugin
+          "CoD Xe $env:CODXE_TAG $((Get-FileHash $plugin -Algorithm SHA256).Hash.ToLowerInvariant())" | Add-Content diagnostics/dependency-hashes.txt
+          'Pinned emulator and plugin downloads passed (plugin not executed).' >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Launch Xenia with software rendering, no title
+        if: ${{ !cancelled() && env.XENIA_EXE != '' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Split-Path $env:XENIA_EXE
+          $log = Join-Path $work 'xenia.log'
+          $p = Start-Process -FilePath $env:XENIA_EXE -WorkingDirectory $work -ArgumentList @('--gpu=d3d12','--d3d12_adapter=-2','--allow_plugins=true','--allow_game_relative_writes=true') -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(45)
+            while ((Get-Date) -lt $deadline) {
+              Start-Sleep -Seconds 2
+              $p.Refresh()
+              if ($p.HasExited) { throw "Xenia exited prematurely (code $($p.ExitCode))" }
+              if (Test-Path $log) {
+                $contents = Get-Content $log -Raw -ErrorAction SilentlyContinue
+                if ($contents -match 'DXGI adapter:.*(WARP|Basic Render Driver)') { break }
+              }
+            }
+            $p.Refresh()
+            if ($p.HasExited) { throw "Xenia exited prematurely (code $($p.ExitCode))" }
+            if (!(Test-Path $log)) { throw 'Xenia did not produce a log' }
+            $contents = Get-Content $log -Raw
+            if ($contents -notmatch 'DXGI adapter:.*(WARP|Basic Render Driver)') {
+              throw 'Xenia launch did not independently confirm software adapter selection; inspect log.'
+            }
+            'Xenia: process remained alive and logged a software adapter. No game executed.' >> $env:GITHUB_STEP_SUMMARY
+          } finally {
+            if (!$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            if (Test-Path $log) { Copy-Item $log diagnostics/xenia.log -Force }
+            Get-ChildItem $work -File -Filter '*.toml' | Copy-Item -Destination diagnostics -Force
+          }
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xenia-preflight-diagnostics
+          path: |
+            diagnostics/*.json
+            diagnostics/*.log
+            diagnostics/*.txt
+            diagnostics/*.toml
+          if-no-files-found: error
+          retention-days: 7
+ -and $_.name -notmatch 'linux|symbols|debug|pdb|mac|source' })
+          if ($assets.Count -gt 1) { $assets = @($assets | Where-Object { $_.name -match 'win' }) }
+          if ($assets.Count -ne 1) { throw "Expected one Windows archive; found $($assets.Count). See release metadata." }
+          $zip = Join-Path $dir $assets[0].name
           Invoke-WebRequest -Uri $assets[0].browser_download_url -OutFile $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($assets[0].digest -and $assets[0].digest -ne "sha256:$hash") { throw 'Xenia archive digest mismatch' }
