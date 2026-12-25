@@ -13,7 +13,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cod4-private-fixture-${ github.ref }}
+  group: cod4-private-fixture-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   prepare:
@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      FIXTURE_VERSION: ${ inputs.fixture_version || 'v1' }}
+      FIXTURE_VERSION: ${{ inputs.fixture_version || 'v1' }}
     steps:
       - name: Check cache version
         run: |
@@ -32,13 +32,13 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: fixture
-          key: cod4-tu4-prepared-${ env.FIXTURE_VERSION }}
+          key: cod4-tu4-prepared-${{ env.FIXTURE_VERSION }}
           enableCrossOsArchive: true
       - name: Check private sources
         if: steps.fixture.outputs.cache-hit != 'true'
         env:
-          GAME_LINK: ${ secrets.COD4_GAME_MEGA_URL }}
-          TU_LINK: ${ secrets.COD4_TU4_MEGA_URL }}
+          GAME_LINK: ${{ secrets.COD4_GAME_MEGA_URL }}
+          TU_LINK: ${{ secrets.COD4_TU4_MEGA_URL }}
         run: |
           if [[ -z "$GAME_LINK" || -z "$TU_LINK" ]]; then
             echo '::error::Set COD4_GAME_MEGA_URL and COD4_TU4_MEGA_URL as Actions secrets.'
@@ -55,8 +55,8 @@ jobs:
       - name: Download and unpack user-provided source
         if: steps.fixture.outputs.cache-hit != 'true'
         env:
-          GAME_LINK: ${ secrets.COD4_GAME_MEGA_URL }}
-          TU_LINK: ${ secrets.COD4_TU4_MEGA_URL }}
+          GAME_LINK: ${{ secrets.COD4_GAME_MEGA_URL }}
+          TU_LINK: ${{ secrets.COD4_TU4_MEGA_URL }}
         run: |
           set -euo pipefail
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
@@ -142,11 +142,11 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: fixture
-          key: cod4-tu4-prepared-${ env.FIXTURE_VERSION }}
+          key: cod4-tu4-prepared-${{ env.FIXTURE_VERSION }}
           enableCrossOsArchive: true
       - name: Summarise
         run: |
-          echo "Validated private fixture; cache hit: ${ steps.fixture.outputs.cache-hit }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Validated private fixture; cache hit: ${{ steps.fixture.outputs.cache-hit }}" >> "$GITHUB_STEP_SUMMARY"
           echo 'No game artifacts or releases are published.' >> "$GITHUB_STEP_SUMMARY"
   windows-restore:
     name: Verify prepared fixture on standard Windows runner
@@ -154,13 +154,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      FIXTURE_VERSION: ${ inputs.fixture_version || 'v1' }}
+      FIXTURE_VERSION: ${{ inputs.fixture_version || 'v1' }}
     steps:
       - name: Restore fixture without downloading from MEGA or extracting source RAR
         uses: actions/cache/restore@v4
         with:
           path: fixture
-          key: cod4-tu4-prepared-${ env.FIXTURE_VERSION }}
+          key: cod4-tu4-prepared-${{ env.FIXTURE_VERSION }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
       - name: Verify restored file hashes
