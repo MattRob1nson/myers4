@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "fallback": "mp_crash",
+  "maps": [
+    {
+      "id": "mp_crash",
+      "name": "Crash"
+    },
+    {
+      "id": "mp_crossfire",
+      "name": "Crossfire"
+    },
+    {
+      "id": "mp_backlot",
+      "name": "Backlot"
+    },
+    {
+      "id": "mp_strike",
+      "name": "Strike"
+    },
+    {
+      "id": "mp_overgrown",
+      "name": "Overgrown"
+    },
+    {
+      "id": "mp_citystreets",
+      "name": "District"
+    },
+    {
+      "id": "mp_vacant",
+      "name": "Vacant"
+    },
+    {
+      "id": "mp_pipeline",
+      "name": "Pipeline"
+    },
+    {
+      "id": "mp_bloc",
+      "name": "Bloc"
+    },
+    {
+      "id": "mp_convoy",
+      "name": "Ambush"
+    },
+    {
+      "id": "mp_bog",
+      "name": "Bog"
+    },
+    {
+      "id": "mp_farm",
+      "name": "Downpour"
+    },
+    {
+      "id": "mp_showdown",
+      "name": "Showdown"
+    },
+    {
+      "id": "mp_countdown",
+      "name": "Countdown"
+    },
+    {
+      "id": "mp_cargoship",
+      "name": "Wetwork"
+    },
+    {
+      "id": "mp_shipment",
+      "name": "Shipment"
+    }
+  ]
+}

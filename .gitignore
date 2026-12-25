@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+dist/
+build/cache/
+.env
+*.env
+!.env.example
+*.sqlite3*
+*.db
+*.pem
+*.key
+*.ff
+*.xex

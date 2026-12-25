@@ -1,0 +1,22 @@
+[Unit]
+Description=Myers4 controller database backup
+ConditionPathExists=/var/lib/myers4/myers4.db
+
+[Service]
+Type=oneshot
+User=myers4
+Group=myers4
+EnvironmentFile=/etc/myers4/controller.env
+ExecStart=/bin/sh /opt/myers4/controller/current/backup.sh
+StateDirectory=myers4
+StateDirectoryMode=0750
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+SystemCallFilter=@system-service

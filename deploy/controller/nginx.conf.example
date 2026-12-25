@@ -1,0 +1,20 @@
+# Add to your existing nginx by hand. Replace the name and certificate paths with yours.
+server {
+    listen 443 ssl;
+    server_name myers4.example.com;
+
+    ssl_certificate     /path/to/fullchain.pem;
+    ssl_certificate_key /path/to/privkey.pem;
+
+    location = /v1/agent/sync {
+        client_max_body_size 64k;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Connection close;
+        proxy_pass http://127.0.0.1:8787;
+    }
+
+    location / {
+        return 404;
+    }
+}

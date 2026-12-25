@@ -1,0 +1,12 @@
+# Add to your existing Caddyfile by hand. Replace the name with yours.
+myers4.example.com {
+	handle /v1/agent/sync {
+		request_body {
+			max_size 64KiB
+		}
+		reverse_proxy 127.0.0.1:8787
+	}
+	handle {
+		respond 404
+	}
+}

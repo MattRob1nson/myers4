@@ -1,0 +1,38 @@
+[Unit]
+Description=Myers4 Pi agent
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+User=myers4-agent
+Group=myers4-agent
+EnvironmentFile=/etc/myers4/agent.env
+Environment=PYTHONPATH=/opt/myers4/agent/current/agent PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/myers4/agent/current/agent
+ExecStartPre=/usr/bin/python3 -m myers4_agent --check-config
+ExecStart=/usr/bin/python3 -m myers4_agent
+Restart=on-failure
+RestartSec=10
+StateDirectory=myers4-agent
+StateDirectoryMode=0750
+UMask=0077
+MemoryMax=128M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

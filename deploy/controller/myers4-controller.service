@@ -1,0 +1,38 @@
+[Unit]
+Description=Myers4 controller
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+User=myers4
+Group=myers4
+EnvironmentFile=/etc/myers4/controller.env
+Environment=PYTHONPATH=/opt/myers4/controller/current PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/myers4/controller/current
+ExecStartPre=/opt/myers4/controller/current/venv/bin/python -m myers4_service --check-config
+ExecStart=/opt/myers4/controller/current/venv/bin/python -m myers4_service
+Restart=on-failure
+RestartSec=10
+StateDirectory=myers4
+StateDirectoryMode=0750
+UMask=0077
+MemoryMax=256M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

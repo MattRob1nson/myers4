@@ -1,0 +1,7 @@
+M4CMD=1
+id=c_19
+boot=b48213377
+match=b48213377-7
+type=set_next_map
+map=mp_strike
+end=c_19

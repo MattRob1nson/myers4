@@ -1,0 +1,331 @@
+{
+ "damage": [
+  {
+   "name": "hunter knifes human",
+   "phase": "HUNT",
+   "attacker": "hunter",
+   "victim": "human",
+   "means": "MOD_MELEE",
+   "allow": true
+  },
+  {
+   "name": "hunter knifes human in last human",
+   "phase": "LAST_HUMAN",
+   "attacker": "hunter",
+   "victim": "human",
+   "means": "MOD_MELEE",
+   "allow": true
+  },
+  {
+   "name": "hunter shoots human",
+   "phase": "HUNT",
+   "attacker": "hunter",
+   "victim": "human",
+   "means": "MOD_RIFLE_BULLET",
+   "allow": false
+  },
+  {
+   "name": "hunter pistol",
+   "phase": "HUNT",
+   "attacker": "hunter",
+   "victim": "human",
+   "means": "MOD_PISTOL_BULLET",
+   "allow": false
+  },
+  {
+   "name": "hunter headshot",
+   "phase": "HUNT",
+   "attacker": "hunter",
+   "victim": "human",
+   "means": "MOD_HEAD_SHOT",
+   "allow": false
+  },
+  {
+   "name": "hunter grenade",
+   "phase": "HUNT",
+   "attacker": "hunter",
+   "victim": "human",
+   "means": "MOD_GRENADE_SPLASH",
+   "allow": false
+  },
+  {
+   "name": "hunter grenade impact",
+   "phase": "HUNT",
+   "attacker": "hunter",
+   "victim": "human",
+   "means": "MOD_IMPACT",
+   "allow": false
+  },
+  {
+   "name": "hunter projectile",
+   "phase": "HUNT",
+   "attacker": "hunter",
+   "victim": "human",
+   "means": "MOD_PROJECTILE_SPLASH",
+   "allow": false
+  },
+  {
+   "name": "human knifes hunter early",
+   "phase": "HUNT",
+   "attacker": "human",
+   "victim": "hunter",
+   "means": "MOD_MELEE",
+   "allow": false
+  },
+  {
+   "name": "last human knifes hunter",
+   "phase": "LAST_HUMAN",
+   "attacker": "human",
+   "victim": "hunter",
+   "means": "MOD_MELEE",
+   "allow": true
+  },
+  {
+   "name": "last human shoots hunter",
+   "phase": "LAST_HUMAN",
+   "attacker": "human",
+   "victim": "hunter",
+   "means": "MOD_RIFLE_BULLET",
+   "allow": false
+  },
+  {
+   "name": "human knifes human",
+   "phase": "HUNT",
+   "attacker": "human",
+   "victim": "human",
+   "means": "MOD_MELEE",
+   "allow": false
+  },
+  {
+   "name": "human knifes human in last human",
+   "phase": "LAST_HUMAN",
+   "attacker": "human",
+   "victim": "human",
+   "means": "MOD_MELEE",
+   "allow": false
+  },
+  {
+   "name": "hunter knife in grace",
+   "phase": "GRACE",
+   "attacker": "hunter",
+   "victim": "human",
+   "means": "MOD_MELEE",
+   "allow": false
+  },
+  {
+   "name": "human knife in grace",
+   "phase": "GRACE",
+   "attacker": "human",
+   "victim": "hunter",
+   "means": "MOD_MELEE",
+   "allow": false
+  },
+  {
+   "name": "human falls",
+   "phase": "HUNT",
+   "attacker": "none",
+   "victim": "human",
+   "means": "MOD_FALLING",
+   "allow": true
+  },
+  {
+   "name": "human trigger hurt",
+   "phase": "HUNT",
+   "attacker": "none",
+   "victim": "human",
+   "means": "MOD_TRIGGER_HURT",
+   "allow": true
+  },
+  {
+   "name": "human suicide",
+   "phase": "HUNT",
+   "attacker": "self",
+   "victim": "human",
+   "means": "MOD_SUICIDE",
+   "allow": true
+  },
+  {
+   "name": "human falls in grace",
+   "phase": "GRACE",
+   "attacker": "none",
+   "victim": "human",
+   "means": "MOD_FALLING",
+   "allow": false
+  },
+  {
+   "name": "hunter falls",
+   "phase": "HUNT",
+   "attacker": "none",
+   "victim": "hunter",
+   "means": "MOD_FALLING",
+   "allow": false
+  },
+  {
+   "name": "hunter trigger hurt",
+   "phase": "HUNT",
+   "attacker": "none",
+   "victim": "hunter",
+   "means": "MOD_TRIGGER_HURT",
+   "allow": false
+  },
+  {
+   "name": "world explosion hits human",
+   "phase": "HUNT",
+   "attacker": "none",
+   "victim": "human",
+   "means": "MOD_EXPLOSIVE",
+   "allow": false
+  },
+  {
+   "name": "spectator attacker",
+   "phase": "HUNT",
+   "attacker": "spectator",
+   "victim": "human",
+   "means": "MOD_MELEE",
+   "allow": false
+  },
+  {
+   "name": "eliminated attacker",
+   "phase": "HUNT",
+   "attacker": "eliminated",
+   "victim": "human",
+   "means": "MOD_MELEE",
+   "allow": false
+  },
+  {
+   "name": "idle knife",
+   "phase": "IDLE",
+   "attacker": "hunter",
+   "victim": "human",
+   "means": "MOD_MELEE",
+   "allow": false
+  },
+  {
+   "name": "ending knife",
+   "phase": "ENDING",
+   "attacker": "hunter",
+   "victim": "human",
+   "means": "MOD_MELEE",
+   "allow": false
+  }
+ ],
+ "evaluate": [
+  {
+   "name": "running",
+   "phase": "HUNT",
+   "humans_alive": 3,
+   "hunter_state": "alive",
+   "time_up": false,
+   "outcome": "",
+   "reason": ""
+  },
+  {
+   "name": "all humans gone",
+   "phase": "HUNT",
+   "humans_alive": 0,
+   "hunter_state": "alive",
+   "time_up": false,
+   "outcome": "hunter_win",
+   "reason": "humans_eliminated"
+  },
+  {
+   "name": "last human gone",
+   "phase": "LAST_HUMAN",
+   "humans_alive": 0,
+   "hunter_state": "alive",
+   "time_up": false,
+   "outcome": "hunter_win",
+   "reason": "humans_eliminated"
+  },
+  {
+   "name": "hunter knifed",
+   "phase": "LAST_HUMAN",
+   "humans_alive": 1,
+   "hunter_state": "knifed",
+   "time_up": false,
+   "outcome": "humans_win",
+   "reason": "hunter_knifed"
+  },
+  {
+   "name": "both same frame",
+   "phase": "LAST_HUMAN",
+   "humans_alive": 0,
+   "hunter_state": "knifed",
+   "time_up": false,
+   "outcome": "draw",
+   "reason": "both_eliminated"
+  },
+  {
+   "name": "time up",
+   "phase": "HUNT",
+   "humans_alive": 2,
+   "hunter_state": "alive",
+   "time_up": true,
+   "outcome": "humans_win",
+   "reason": "time_expired"
+  },
+  {
+   "name": "time up last",
+   "phase": "LAST_HUMAN",
+   "humans_alive": 1,
+   "hunter_state": "alive",
+   "time_up": true,
+   "outcome": "humans_win",
+   "reason": "time_expired"
+  },
+  {
+   "name": "time up and nobody left",
+   "phase": "HUNT",
+   "humans_alive": 0,
+   "hunter_state": "alive",
+   "time_up": true,
+   "outcome": "hunter_win",
+   "reason": "humans_eliminated"
+  },
+  {
+   "name": "hunter knifed as time expires",
+   "phase": "LAST_HUMAN",
+   "humans_alive": 1,
+   "hunter_state": "knifed",
+   "time_up": true,
+   "outcome": "humans_win",
+   "reason": "hunter_knifed"
+  },
+  {
+   "name": "hunter left",
+   "phase": "HUNT",
+   "humans_alive": 2,
+   "hunter_state": "left",
+   "time_up": false,
+   "outcome": "aborted",
+   "reason": "hunter_left"
+  },
+  {
+   "name": "hunter died another way",
+   "phase": "HUNT",
+   "humans_alive": 2,
+   "hunter_state": "lost",
+   "time_up": false,
+   "outcome": "aborted",
+   "reason": "hunter_lost"
+  },
+  {
+   "name": "hunter left in grace",
+   "phase": "GRACE",
+   "humans_alive": 2,
+   "hunter_state": "left",
+   "time_up": false,
+   "outcome": "aborted",
+   "reason": "hunter_left"
+  },
+  {
+   "name": "grace running",
+   "phase": "GRACE",
+   "humans_alive": 2,
+   "hunter_state": "alive",
+   "time_up": false,
+   "outcome": "",
+   "reason": ""
+  }
+ ]
+}
