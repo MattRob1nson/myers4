@@ -14,7 +14,7 @@ was available. To repeat: `make check`, `make demo`, `make mod`, and
 
 | Check | Kind | Result |
 |---|---|---|
-| Test suite | unit, integration, simulated | 280 passed |
+| Test suite | unit, integration, simulated | 281 passed on Python 3.13; the demo also passed on 3.11 |
 | Lint (`ruff`), types (`mypy --strict` on agent, service, tools) | static | clean |
 | `make demo`: real controller and agent processes, mock console | mock | passed |
 | `make mod`: fetched Bot Warfare at the pinned commit, built, linted | build | 0 errors; 2 warnings, both in Bot Warfare |

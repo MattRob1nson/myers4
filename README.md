@@ -56,6 +56,7 @@ Health check on an installed machine: `sudo bash deploy/health.sh`.
 
 * [Protocol](docs/protocol.md)
 * [Console research: what is read in source and what is unknown](docs/xbox-tu4-research.md)
+* [Validation: results and the console test plan](docs/validation.md)
 * [Decisions](docs/decisions.md)
 * [Third-party components](THIRD_PARTY.md)
 * [Licence](LICENSE)
