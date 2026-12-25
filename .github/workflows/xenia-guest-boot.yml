@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [ci/xenia-game-fixture]
-    paths: ['.github/workflows/xenia-guest-boot.yml']
+    paths: ['.github/workflows/xenia-guest-boot.yml', 'tests/visual/create_offline_profile.py']
 permissions:
   contents: read
 concurrency:
@@ -19,6 +19,7 @@ jobs:
       run:
         shell: pwsh
     steps:
+      - uses: actions/checkout@v4
       - name: Restore validated extracted fixture
         uses: actions/cache/restore@v4
         with:
@@ -44,20 +45,28 @@ jobs:
           $tuDir = Join-Path $root 'content/0000000000000000/415607E6/000B0000'
           New-Item -ItemType Directory -Force $tuDir | Out-Null
           Copy-Item -LiteralPath $tu -Destination $tuDir
+          $format = Join-Path $root 'xenia-account-format.cc'
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/xenia-canary/xenia-canary/9f27f98/src/xenia/kernel/xboxkrnl/xboxkrnl_crypt.cc' -OutFile $format
+          python tests/visual/create_offline_profile.py --content-root (Join-Path $root 'content') --crypt-source $format
+          if ($LASTEXITCODE -ne 0) { throw 'Local test profile provisioning failed' }
+          $profile = Join-Path $root 'content/E030000000000004/FFFE07D1/00010000/E030000000000004/Account'
+          if ((Get-FileHash $profile -Algorithm SHA256).Hash.ToLowerInvariant() -ne '802f8c7760b862f502c1a126b8562db27c8ff0dd6ce795e8e2703439e57882d9') { throw 'Offline profile hash mismatch' }
           @'
           [D3D12]
           d3d12_adapter = -2
           [GPU]
           gpu = "d3d12"
-          render_target_path_d3d12 = "rov"
+          render_target_path_d3d12 = "rtv"
           [General]
           allow_plugins = true
           allow_game_relative_writes = true
           discord = false
           [APU]
-          apu = "nop"
+          apu = "xaudio2"
           [HID]
-          hid = "nop"
+          hid = "keyboard"
+          [Profiles]
+          logged_profile_slot_0_xuid = "E030000000000004"
           [Logging]
           flush_log = true
           log_level = 2
@@ -77,10 +86,13 @@ jobs:
             default_mp_sha256 = (Get-FileHash $game).Hash
             tu4_sha256 = (Get-FileHash $tu).Hash
             emulator = '9f27f98'
-            renderer = 'D3D12 WARP ROV (diagnostic experiment)'
-            audio = 'nop (boot-only experiment)'
-            input_driver = 'nop (boot-only experiment)'
-            checkpoint = 'successful TU patch and non-uniform guest framebuffer'
+            renderer = 'D3D12 WARP RTV/DSV'
+            audio = 'xaudio2'
+            input_driver = 'keyboard'
+            profile_name = 'Myers4'
+            offline_profile_xuid = 'E030000000000004'
+            profile_sha256 = (Get-FileHash $profile).Hash
+            checkpoint = 'local Myers4 profile signed in, successful TU patch and non-uniform guest framebuffer'
             input = 'launch default_mp.xex; F12 capture only'
           } | ConvertTo-Json | Set-Content evidence/scenario.json
       - name: Execute fixed TU4 boot scenario
@@ -137,12 +149,13 @@ jobs:
           query session 2>&1 | Out-String | Set-Content evidence/windows-sessions.txt
           Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json | Set-Content evidence/video.json
           "Runner session: $((Get-Process -Id $PID).SessionId)" | Add-Content evidence/windows-sessions.txt
-          $p = Start-Process -FilePath $env:XENIA_EXE -WorkingDirectory $root -ArgumentList @('"' + $env:GAME_XEX + '"','--gpu=d3d12','--d3d12_adapter=-2','--apply_title_update=true','--allow_incompatible_title_update=false','--apu=nop','--hid=nop','--flush_log=true','--log_level=2','--render_target_path_d3d12=rov') -PassThru
+          $p = Start-Process -FilePath $env:XENIA_EXE -WorkingDirectory $root -ArgumentList @('"' + $env:GAME_XEX + '"','--gpu=d3d12','--d3d12_adapter=-2','--apply_title_update=true','--allow_incompatible_title_update=false','--apu=xaudio2','--hid=keyboard','--flush_log=true','--log_level=2','--render_target_path_d3d12=rtv') -PassThru
           $status = 'failed'
           $reason = 'No validated checkpoint'
           $patch = $false
           $gpu = $false
           $capture = $null
+          $profileLogged = $false
           $disclaimerHandled = $false
           $lastWindow = ''
           $profileHostCapture = $false
@@ -159,6 +172,7 @@ jobs:
               $l = if (Test-Path $log) { (Get-Content $log -TotalCount 2000 -ErrorAction SilentlyContinue) -join "`n" } else { '' }
               if ($l -match 'Skipping incompatible title update|Failed to apply title update|XEX patch application failed') { throw 'Xenia reported TU application failure' }
               $patch = $patch -or ($l -match 'XEX patch applied successfully.*new version: 0\.0\.4\.1')
+              $profileLogged = $profileLogged -or ($l -match 'Loaded Myers4 [(]GUID: E030000000000004[)] to slot 0')
               $gpu = $gpu -or ($l -match 'DXGI adapter:.*(WARP|Basic Render Driver)')
               $hwnd = $p.MainWindowHandle
               if ($hwnd -ne [IntPtr]::Zero) {
@@ -223,23 +237,23 @@ jobs:
                       }
                     }
                     $valid = $bmp.Width -ge 320 -and $bmp.Height -ge 180 -and $colors.Count -ge 8
-                    "$($latest.Name): $($bmp.Width)x$($bmp.Height), sampled colors $($colors.Count), patch=$patch, warp=$gpu" | Add-Content evidence/frames.txt
+                    "$($latest.Name): $($bmp.Width)x$($bmp.Height), sampled colors $($colors.Count), patch=$patch, warp=$gpu, profile=$profileLogged" | Add-Content evidence/frames.txt
                     $lastPng = $latest.FullName
                   } finally { $bmp.Dispose() }
                   if ($valid) {
                     Copy-Item $latest.FullName evidence/last-guest-frame.png -Force
-                    if ($patch -and $gpu) {
+                    if ($patch -and $gpu -and $profileLogged) {
                       Copy-Item $latest.FullName evidence/01-tu4-boot.png -Force
                       $capture = '01-tu4-boot.png'
                       $status = 'passed'
-                      $reason = 'TU patch applied; WARP adapter logged; non-uniform guest framebuffer captured'
+                      $reason = 'Local Myers4 profile loaded into slot 0; TU4 patched; WARP adapter logged; non-uniform guest framebuffer captured'
                       break
                     }
                   }
                 } catch { Write-Host "Screenshot not yet readable; will retry." }
               }
             }
-            if ($status -ne 'passed') { throw 'No confirmed TU4 + WARP + actual guest framebuffer checkpoint before timeout' }
+            if ($status -ne 'passed') { throw 'No confirmed local Myers4 profile + TU4 + WARP + actual guest framebuffer checkpoint before timeout' }
           } catch {
             $reason = $_.Exception.Message
             throw
@@ -258,6 +272,7 @@ jobs:
               reason = $reason
               title_update_logged = $patch
               software_adapter_logged = $gpu
+              local_profile_logged = $profileLogged
               disclaimer_prompt_handled = $disclaimerHandled
               screenshot = $capture
               duration_seconds = [int]((Get-Date)-$start).TotalSeconds
