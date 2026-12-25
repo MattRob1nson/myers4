@@ -53,6 +53,13 @@ jobs:
           allow_plugins = true
           allow_game_relative_writes = true
           discord = false
+          [APU]
+          apu = "nop"
+          [HID]
+          hid = "nop"
+          [Logging]
+          flush_log = true
+          log_level = 3
           [Kernel]
           apply_title_update = true
           allow_incompatible_title_update = false
@@ -70,6 +77,8 @@ jobs:
             tu4_sha256 = (Get-FileHash $tu).Hash
             emulator = '9f27f98'
             renderer = 'D3D12 WARP'
+            audio = 'nop (boot-only experiment)'
+            input_driver = 'nop (boot-only experiment)'
             checkpoint = 'successful TU patch and non-uniform guest framebuffer'
             input = 'launch default_mp.xex; F12 capture only'
           } | ConvertTo-Json | Set-Content evidence/scenario.json
@@ -89,12 +98,16 @@ jobs:
           $log = Join-Path $root 'xenia.log'
           $screenDir = Join-Path $root 'screenshots'
           $start = Get-Date
-          $p = Start-Process -FilePath $env:XENIA_EXE -WorkingDirectory $root -ArgumentList @('"' + $env:GAME_XEX + '"','--gpu=d3d12','--d3d12_adapter=-2','--apply_title_update=true','--allow_incompatible_title_update=false') -PassThru
+          query session 2>&1 | Out-String | Set-Content evidence/windows-sessions.txt
+          Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json | Set-Content evidence/video.json
+          "Runner session: $((Get-Process -Id $PID).SessionId)" | Add-Content evidence/windows-sessions.txt
+          $p = Start-Process -FilePath $env:XENIA_EXE -WorkingDirectory $root -ArgumentList @('"' + $env:GAME_XEX + '"','--gpu=d3d12','--d3d12_adapter=-2','--apply_title_update=true','--allow_incompatible_title_update=false','--apu=nop','--hid=nop','--flush_log=true','--log_level=3') -PassThru
           $status = 'failed'
           $reason = 'No validated checkpoint'
           $patch = $false
           $gpu = $false
           $capture = $null
+          'elapsed_seconds,session_id,window_handle,cpu_seconds,thread_count,working_set_bytes,log_bytes' | Set-Content evidence/process.csv
           try {
             $deadline = $start.AddMinutes(5)
             $lastCapture = $start.AddSeconds(-10)
@@ -107,16 +120,20 @@ jobs:
               $patch = $l -match 'XEX patch applied successfully'
               $gpu = $l -match 'DXGI adapter:.*(WARP|Basic Render Driver)'
               $hwnd = $p.MainWindowHandle
+              $elapsed = [int]((Get-Date)-$start).TotalSeconds
+              $bytes = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
+              "$elapsed,$($p.SessionId),$($hwnd.ToInt64()),$($p.CPU),$($p.Threads.Count),$($p.WorkingSet64),$bytes" | Add-Content evidence/process.csv
               if ($hwnd -ne [IntPtr]::Zero -and (Get-Date) - $lastCapture -ge [TimeSpan]::FromSeconds(12)) {
                 # Xenia's F12 handler calls CaptureGuestOutput; this is not a host desktop screenshot.
-                [void][XeniaWindow]::PostMessage($hwnd,0x100,[UIntPtr]0x7B,[IntPtr]0x00580001)
+                [void][XeniaWindow]::PostMessage($hwnd,0x100,[UIntPtr]::new(123),[IntPtr]::new(5767169))
                 Start-Sleep -Milliseconds 100
-                [void][XeniaWindow]::PostMessage($hwnd,0x101,[UIntPtr]0x7B,[IntPtr]0xC0580001)
+                [void][XeniaWindow]::PostMessage($hwnd,0x101,[UIntPtr]::new(123),[IntPtr]::new(-1067974655))
                 $lastCapture = Get-Date
               }
               $latest = Get-ChildItem $screenDir -Recurse -File -Filter '*.png' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
               if ($latest) {
                 try {
+                  Copy-Item $latest.FullName evidence/last-captured-guest-frame.png -Force
                   $bmp = [System.Drawing.Bitmap]::new($latest.FullName)
                   try {
                     $colors = [System.Collections.Generic.HashSet[int]]::new()
