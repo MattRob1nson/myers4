@@ -1,0 +1,154 @@
+name: Xenia hosted-runner preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/xenia-preflight]
+    paths:
+      - '.github/workflows/xenia-preflight.yml'
+permissions:
+  contents: read
+concurrency:
+  group: xenia-preflight-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    name: Windows hosted emulator preflight (no game)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      XENIA_TAG: '9f27f98'
+      CODXE_TAG: 'r351'
+    steps:
+      - name: Record runner environment
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force diagnostics | Out-Null
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,TotalVisibleMemorySize | ConvertTo-Json | Set-Content diagnostics/os.json
+          Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | ConvertTo-Json | Set-Content diagnostics/cpu.json
+          Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json | Set-Content diagnostics/video.json
+          '## Xenia preflight (no CoD4 game files)' >> $env:GITHUB_STEP_SUMMARY
+          'This experiment does not exercise CoD Xe loading, gameplay, bots, or Xbox Live.' >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Create a real D3D12 WARP device
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = @'
+          #include <windows.h>
+          #include <dxgi1_4.h>
+          #include <d3d12.h>
+          #include <wrl/client.h>
+          #include <cstdio>
+          using Microsoft::WRL::ComPtr;
+          int main() {
+            ComPtr<IDXGIFactory4> factory;
+            ComPtr<IDXGIAdapter> warp;
+            ComPtr<ID3D12Device> device;
+            HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
+            std::printf("CreateDXGIFactory1: 0x%08lx\n", (unsigned long)hr);
+            if (FAILED(hr)) return 1;
+            hr = factory->EnumWarpAdapter(IID_PPV_ARGS(&warp));
+            std::printf("EnumWarpAdapter: 0x%08lx\n", (unsigned long)hr);
+            if (FAILED(hr)) return 2;
+            DXGI_ADAPTER_DESC desc{};
+            if (SUCCEEDED(warp->GetDesc(&desc))) std::wprintf(L"WARP adapter: %ls\n", desc.Description);
+            hr = D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device));
+            std::printf("D3D12CreateDevice: 0x%08lx\n", (unsigned long)hr);
+            if (FAILED(hr)) return 3;
+            D3D12_FEATURE_DATA_SHADER_MODEL sm{D3D_SHADER_MODEL_6_0};
+            hr = device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm));
+            std::printf("Shader model 6.0 query: 0x%08lx, model 0x%x\n", (unsigned long)hr, (unsigned)sm.HighestShaderModel);
+            D3D12_FEATURE_DATA_D3D12_OPTIONS opts{};
+            hr = device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &opts, sizeof(opts));
+            std::printf("Options query: 0x%08lx; ROV support: %d; binding tier: %d\n", (unsigned long)hr, (int)opts.ROVsSupported, (int)opts.ResourceBindingTier);
+            return 0;
+          }
+          '@
+          $source | Set-Content -Encoding ascii diagnostics/warp.cpp
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'MSVC not installed' }
+          $batch = Join-Path $PWD 'diagnostics/compile.cmd'
+          @(
+            '@echo off'
+            ('call "{0}\VC\Auxiliary\Build\vcvars64.bat"' -f $vs)
+            'if errorlevel 1 exit /b 1'
+            'cl.exe /nologo /EHsc /W4 /Fo:diagnostics\warp.obj /Fe:diagnostics\warp.exe diagnostics\warp.cpp dxgi.lib d3d12.lib'
+            'exit /b %errorlevel%'
+          ) | Set-Content -Encoding ascii $batch
+          & cmd.exe /d /c $batch 2>&1 | Tee-Object diagnostics/compile.log
+          if ($LASTEXITCODE -ne 0) { throw 'WARP probe compilation failed' }
+          & ./diagnostics/warp.exe 2>&1 | Tee-Object diagnostics/warp.log
+          if ($LASTEXITCODE -ne 0) { throw 'D3D12 software device creation failed' }
+          'WARP: D3D12 device creation passed.' >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Fetch pinned Xenia Canary and CoD Xe
+        if: ${{ !cancelled() }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'myers4-xenia'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/xenia-canary/xenia-canary/releases/tags/$env:XENIA_TAG"
+          $release.assets | Select-Object name,size,digest | ConvertTo-Json | Set-Content diagnostics/xenia-release.json
+          $assets = @($release.assets | Where-Object { $_.name -match '\.zip$' -and $_.name -notmatch 'linux|symbols|debug|pdb|mac' })
+          if ($assets.Count -ne 1) { throw "Expected one Windows ZIP; found $($assets.Count). See release metadata." }
+          $zip = Join-Path $dir 'xenia.zip'
+          Invoke-WebRequest -Uri $assets[0].browser_download_url -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($assets[0].digest -and $assets[0].digest -ne "sha256:$hash") { throw 'Xenia archive digest mismatch' }
+          "Xenia $env:XENIA_TAG $hash" | Set-Content diagnostics/dependency-hashes.txt
+          Expand-Archive $zip -DestinationPath $dir
+          $exe = @(Get-ChildItem $dir -Recurse -File -Filter 'xenia*.exe' | Where-Object { $_.Name -notmatch 'debug|tool|test' })
+          if ($exe.Count -ne 1) { throw "Expected one Xenia executable; found $($exe.Count)" }
+          "XENIA_EXE=$($exe[0].FullName)" >> $env:GITHUB_ENV
+          $plugin = Join-Path $dir 'codxe.xex'
+          Invoke-WebRequest -Uri "https://github.com/michaeloliverx/codxe/releases/download/$env:CODXE_TAG/codxe.xex" -OutFile $plugin
+          "CoD Xe $env:CODXE_TAG $((Get-FileHash $plugin -Algorithm SHA256).Hash.ToLowerInvariant())" | Add-Content diagnostics/dependency-hashes.txt
+          'Pinned emulator and plugin downloads passed (plugin not executed).' >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Launch Xenia with software rendering, no title
+        if: ${{ !cancelled() && env.XENIA_EXE != '' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Split-Path $env:XENIA_EXE
+          $log = Join-Path $work 'xenia.log'
+          $p = Start-Process -FilePath $env:XENIA_EXE -WorkingDirectory $work -ArgumentList @('--gpu=d3d12','--d3d12_adapter=-2','--allow_plugins=true','--allow_game_relative_writes=true') -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(45)
+            while ((Get-Date) -lt $deadline) {
+              Start-Sleep -Seconds 2
+              $p.Refresh()
+              if ($p.HasExited) { throw "Xenia exited prematurely (code $($p.ExitCode))" }
+              if (Test-Path $log) {
+                $contents = Get-Content $log -Raw -ErrorAction SilentlyContinue
+                if ($contents -match 'DXGI adapter:.*(WARP|Basic Render Driver)') { break }
+              }
+            }
+            $p.Refresh()
+            if ($p.HasExited) { throw "Xenia exited prematurely (code $($p.ExitCode))" }
+            if (!(Test-Path $log)) { throw 'Xenia did not produce a log' }
+            $contents = Get-Content $log -Raw
+            if ($contents -notmatch 'DXGI adapter:.*(WARP|Basic Render Driver)') {
+              throw 'Xenia launch did not independently confirm software adapter selection; inspect log.'
+            }
+            'Xenia: process remained alive and logged a software adapter. No game executed.' >> $env:GITHUB_STEP_SUMMARY
+          } finally {
+            if (!$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            if (Test-Path $log) { Copy-Item $log diagnostics/xenia.log -Force }
+            Get-ChildItem $work -File -Filter '*.toml' | Copy-Item -Destination diagnostics -Force
+          }
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xenia-preflight-diagnostics
+          path: |
+            diagnostics/*.json
+            diagnostics/*.log
+            diagnostics/*.txt
+            diagnostics/*.toml
+          if-no-files-found: error
+          retention-days: 7
