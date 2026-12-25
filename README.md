@@ -10,10 +10,16 @@ a bot hunts. A Discord bot shows the round and lets players vote for the next ma
 |---|---|
 | Offline tests (simulated game, mock console) | run with `make check` |
 | Run on a console, a Raspberry Pi or against Discord | **no** |
+| Private lobby game logic | Experimental, disabled by default; see below |
 | Joining over official Xbox Live | **blocked**: no authorised route is known |
 | Production ready | **no** |
 
-The mod refuses to start in an online match. Keep the console off Xbox Live.
+The default remains System Link/offline. An experimental opt-in,
+`allow_private_lobbies=1` in `config/myers4.cfg`, allows the mod to start
+only when the game itself identifies the online session as private and unranked.
+Public/ranked matches remain blocked. This is game-script support, not a way to
+connect a modified console to Xbox Live. Do not use it to bypass platform restrictions.
+See [private lobby validation](docs/private-lobbies.md).
 
 ## Parts
 

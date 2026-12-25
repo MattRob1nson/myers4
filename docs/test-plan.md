@@ -33,8 +33,10 @@ Before you start, on the stock console, photograph its CoD4 rank, XP and options
 4. Wait two minutes. Pass: nothing changes, no bot appears.
 5. With a file browser or FTP open `_codxe\mods\myers4\io\status0.txt`. Pass: it starts with
    `M4STATUS=1` and has `phase=IDLE`, `humans=0`, `health=ok`.
-   If it says `detail=online_blocked`, the lobby was not System Link, or this console
-   reports System Link as online. Report it.
+   If it says `detail=online_blocked`, the session failed the offline/private
+   eligibility check. For this System Link stage, report it.
+   For a separately authorised private-session environment, follow
+   [private lobby validation](private-lobbies.md).
 
 ## B. A stock console can join, without Myers4
 

@@ -6,11 +6,11 @@ setup()
 	level.m4.cfg = maps\mp\myers4\_config::load();
 	level.m4.phase = "IDLE";
 
-	// Safety interlock: System Link and offline only. There is deliberately no override.
-	level.m4.blocked = getdvarint( "onlinegame" ) != 0 || ( isDefined( level.rankedMatch ) && level.rankedMatch );
+	// Allow offline matches and explicitly enabled, positively identified private matches.
+	level.m4.blocked = !matchAllowed();
 	if ( level.m4.blocked )
 	{
-		println( "Myers4: online match detected, the mod is not starting" );
+		println( "Myers4: match is not eligible (offline or opted-in unranked private only)" );
 		return;
 	}
 
@@ -22,6 +22,21 @@ setup()
 	setRuleDvars();
 	setOldschool();
 	maps\mp\myers4\_bots::setDvars();
+}
+
+// Check only engine-provided session state; never write online/private/ranked flags.
+matchAllowed()
+{
+	if ( isDefined( level.rankedMatch ) && level.rankedMatch )
+		return false;
+
+	online = getdvarint( "onlinegame" );
+	if ( online == 0 )
+		return true;
+
+	// Missing ranked state or a non-private session must fail closed.
+	return online == 1 && level.m4.cfg.allow_private_lobbies && isDefined( level.rankedMatch )
+		&& !level.rankedMatch && getdvarint( "xblive_privatematch" ) == 1;
 }
 
 setRuleDvars()

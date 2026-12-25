@@ -162,8 +162,25 @@ def test_counters_continue_over_a_map_change() -> None:
     assert world.payloads("host_ready") == ["-"]
 
 
-def test_online_match_leaves_stock_behaviour_alone() -> None:
-    world = World(dvars={"onlinegame": "1"})
+@pytest.mark.parametrize(
+    ("online", "private", "allow_private"),
+    [
+        ("1", "0", "0"),
+        ("1", "0", "1"),
+        ("1", "1", "0"),
+        ("1", "1", "2"),
+        ("1", "1", "invalid"),
+        ("1", "2", "1"),
+        ("2", "1", "1"),
+    ],
+)
+def test_disallowed_online_match_leaves_stock_behaviour_alone(
+    online: str, private: str, allow_private: str
+) -> None:
+    world = World(
+        dvars={"onlinegame": online, "xblive_privatematch": private},
+        allow_private_lobbies=allow_private,
+    )
     (alice,) = world.join("Alice")
     world.run(60)
     assert world.bots() == []
@@ -172,10 +189,58 @@ def test_online_match_leaves_stock_behaviour_alone() -> None:
     assert "stubopenedmenu" in alice.fields
     assert world.engine.dvars.get("scr_war_timelimit") != "0"
     assert world.engine.dvars["g_teamname_axis"] == "OpFor"
+    assert world.engine.dvars["onlinegame"] == online
+    assert world.engine.dvars["xblive_privatematch"] == private
+    world.command("set_next_map", map_id="mp_strike")
+    assert world.status()["ack"] == []
     assert len([p for p in world.engine.prints if p.startswith("Myers4")]) == 1
     seq = int(status["seq"])
     world.run(5)
     assert int(world.status()["seq"]) > seq
+
+
+def test_opted_in_private_match_runs_rounds_and_map_vote() -> None:
+    world = World(
+        dvars={"onlinegame": "1", "xblive_privatematch": "1"},
+        allow_private_lobbies=1,
+    )
+    world.hunt("Alice", "Bob")
+    assert world.status()["health"] == "ok"
+    assert world.status()["humans"] == "2"
+    assert len(world.bots()) == 0
+    world.command("set_next_map", map_id="mp_strike")
+    assert world.ack("c_1") == ("accepted", "-")
+    end_round(world)
+    next_level(world)
+    assert world.ack("c_1") == ("applied", "-")
+    assert world.status()["health"] == "ok"
+    assert world.engine.dvars["onlinegame"] == "1"
+    assert world.engine.dvars["xblive_privatematch"] == "1"
+
+
+def test_opted_in_private_match_solo_bot() -> None:
+    world = World(
+        dvars={"onlinegame": "1", "xblive_privatematch": "1"},
+        allow_private_lobbies=1,
+    )
+    world.hunt("Alice")
+    assert world.status()["health"] == "ok"
+    assert world.status()["humans"] == "1"
+    assert world.status()["bots"] == "1"
+    assert world.hunter().isbot
+
+
+def test_private_match_guard_rejects_ranked_or_missing_rank_state() -> None:
+    world = World(
+        dvars={"onlinegame": "1", "xblive_privatematch": "1"},
+        allow_private_lobbies=1,
+    )
+    main = "maps/mp/myers4/_main"
+    assert world.engine.call(main, "matchAllowed")
+    world.engine.level.fields["rankedmatch"] = 1
+    assert not world.engine.call(main, "matchAllowed")
+    del world.engine.level.fields["rankedmatch"]
+    assert not world.engine.call(main, "matchAllowed")
 
 
 def config(text: str) -> object:
@@ -189,6 +254,7 @@ def test_config_defaults_when_the_file_is_empty() -> None:
     assert cfg.intermission_seconds == 10 and cfg.max_humans == 12  # type: ignore[attr-defined]
     assert cfg.bot_skill == 3 and cfg.status_interval == 2  # type: ignore[attr-defined]
     assert len(cfg.maps) == 16  # type: ignore[attr-defined]
+    assert not cfg.allow_private_lobbies  # type: ignore[attr-defined]
 
 
 def test_config_clamps_and_ignores_rubbish() -> None:

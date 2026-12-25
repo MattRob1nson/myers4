@@ -146,9 +146,11 @@ It is on the same disk, so copy it elsewhere if you care about the history.
 You do these steps yourself. Nothing in this project changes the console's
 firmware, DashLaunch or game files.
 
-Keep the console off Xbox Live for all of this. The mod will not start in an
-online match (`onlinegame`), and no authorised way to join this host over Xbox
-Live is known. See [research](xbox-tu4-research.md#official-xbox-live-joining).
+Keep the console off Xbox Live for this System Link deployment. The default
+configuration blocks online matches. Experimental unranked private-match logic
+is available separately; there is no authorised Xbox Live joining route established.
+See [private lobby validation](private-lobbies.md) and
+[research](xbox-tu4-research.md#official-xbox-live-joining).
 
 1. Back up first: saves, `launch.ini` and your CoD4 game folder.
 2. In DashLaunch, check these and save if you change them. Note the old values.

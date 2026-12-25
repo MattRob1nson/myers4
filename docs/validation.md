@@ -36,7 +36,7 @@ quality, HUD appearance or whether the console accepts the scripts.
 |---|---|---|---|
 | A01 host loads mod | NOT RUN | build, lint, manifest | stage A |
 | A02 stock Series X on System Link | NOT RUN | none | stages B, C |
-| A03 Xbox Live joining | **BLOCKED** | no authorised route found; mod refuses online matches | an authorised, supported route from the platform holder |
+| A03 Xbox Live joining | **BLOCKED** | no authorised route found; experimental private-match logic is not a connection solution | an authorised, supported route from the platform holder |
 | A03 on Xbox 360 / Xbox One | **BLOCKED** | as above | as above, plus the devices |
 | A04 in-game title and role | NOT RUN | simulated | stage C |
 | A04 native team names | NOT RUN | dvars sent; used by another console mod | stage C |
@@ -57,3 +57,14 @@ quality, HUD appearance or whether the console accepts the scripts.
 ## Doing the remaining tests
 
 Follow the [test plan](test-plan.md). Its stages map to the gates above.
+
+## Experimental private-lobby branch
+
+The private-match gate and game logic were checked in the existing simulator:
+29 host-script tests passed, including rejected public/ranked/unknown cases,
+private solo play and private multiplayer map voting. The complete suite had
+293 passes and one failure in the unchanged `test_units_verify`: this sandbox's
+`systemd-analyze` reported `Failed to setup working directory: No such file or directory`.
+GSC lint reported zero errors and zero warnings. No hardware, real private lobby,
+stock-client connections, upstream packaging build or live Xbox Live session was
+validated for this change. A03 remains blocked.
