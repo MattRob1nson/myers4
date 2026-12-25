@@ -1,0 +1,175 @@
+name: Xenia guest boot visual test
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/xenia-game-fixture]
+    paths: ['.github/workflows/xenia-guest-boot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: xenia-guest-boot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  boot:
+    name: CoD4 TU4 guest boot and framebuffer evidence
+    if: github.event.repository.private && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/xenia-game-fixture')
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Restore validated extracted fixture
+        uses: actions/cache/restore@v4
+        with:
+          path: fixture
+          key: cod4-tu4-prepared-v1
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Prepare pinned emulator and TU4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          $root = Join-Path $env:RUNNER_TEMP 'xenia-guest'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          $zip = Join-Path $root 'xenia_canary_windows.7z'
+          Invoke-WebRequest -Uri 'https://github.com/xenia-canary/xenia-canary/releases/download/9f27f98/xenia_canary_windows.7z' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '1488a97b1120285320ee687b6ec6c8df50046992385f643dcc256315b385058c') { throw 'Xenia archive SHA256 mismatch' }
+          & 7z x $zip "-o$root" -y
+          if ($LASTEXITCODE -ne 0) { throw 'Xenia extraction failed' }
+          $exe = Join-Path $root 'xenia_canary.exe'
+          if (!(Test-Path $exe)) { throw 'Missing emulator executable' }
+          $game = (Resolve-Path fixture/game/default_mp.xex).Path
+          $tu = (Resolve-Path fixture/tu/TU_10LC1V6_0000004000000.0000000000101).Path
+          $tuDir = Join-Path $root 'content/0000000000000000/415607E6/000B0000'
+          New-Item -ItemType Directory -Force $tuDir | Out-Null
+          Copy-Item -LiteralPath $tu -Destination $tuDir
+          @'
+          [D3D12]
+          d3d12_adapter = -2
+          [GPU]
+          gpu = "d3d12"
+          [General]
+          allow_plugins = true
+          allow_game_relative_writes = true
+          discord = false
+          [Kernel]
+          apply_title_update = true
+          allow_incompatible_title_update = false
+          '@ | Set-Content -Encoding ascii (Join-Path $root 'xenia-canary.config.toml')
+          "XENIA_ROOT=$root" >> $env:GITHUB_ENV
+          "XENIA_EXE=$exe" >> $env:GITHUB_ENV
+          "GAME_XEX=$game" >> $env:GITHUB_ENV
+          @{
+            scenario = '01-tu4-boot'
+            commit = $env:GITHUB_SHA
+            run_id = $env:GITHUB_RUN_ID
+            fixture = 'cod4-tu4-prepared-v1'
+            manifest_sha256 = (Get-FileHash fixture/manifest.sha256).Hash
+            default_mp_sha256 = (Get-FileHash $game).Hash
+            tu4_sha256 = (Get-FileHash $tu).Hash
+            emulator = '9f27f98'
+            renderer = 'D3D12 WARP'
+            checkpoint = 'successful TU patch and non-uniform guest framebuffer'
+            input = 'launch default_mp.xex; F12 capture only'
+          } | ConvertTo-Json | Set-Content evidence/scenario.json
+      - name: Execute fixed TU4 boot scenario
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public class XeniaWindow {
+            [DllImport("user32.dll", SetLastError=true)]
+            public static extern bool PostMessage(IntPtr hwnd, uint msg, UIntPtr wParam, IntPtr lParam);
+          }
+          '@
+          $root = $env:XENIA_ROOT
+          $log = Join-Path $root 'xenia.log'
+          $screenDir = Join-Path $root 'screenshots'
+          $start = Get-Date
+          $p = Start-Process -FilePath $env:XENIA_EXE -WorkingDirectory $root -ArgumentList @('"' + $env:GAME_XEX + '"','--gpu=d3d12','--d3d12_adapter=-2','--apply_title_update=true','--allow_incompatible_title_update=false') -PassThru
+          $status = 'failed'
+          $reason = 'No validated checkpoint'
+          $patch = $false
+          $gpu = $false
+          $capture = $null
+          try {
+            $deadline = $start.AddMinutes(5)
+            $lastCapture = $start.AddSeconds(-10)
+            while ((Get-Date) -lt $deadline) {
+              Start-Sleep -Seconds 4
+              $p.Refresh()
+              if ($p.HasExited) { throw "Guest/emulator exited (code $($p.ExitCode))" }
+              $l = if (Test-Path $log) { Get-Content $log -Raw -ErrorAction SilentlyContinue } else { '' }
+              if ($l -match 'Skipping incompatible title update|Failed to apply title update|XEX patch application failed') { throw 'Xenia reported TU application failure' }
+              $patch = $l -match 'XEX patch applied successfully'
+              $gpu = $l -match 'DXGI adapter:.*(WARP|Basic Render Driver)'
+              $hwnd = $p.MainWindowHandle
+              if ($hwnd -ne [IntPtr]::Zero -and (Get-Date) - $lastCapture -ge [TimeSpan]::FromSeconds(12)) {
+                # Xenia's F12 handler calls CaptureGuestOutput; this is not a host desktop screenshot.
+                [void][XeniaWindow]::PostMessage($hwnd,0x100,[UIntPtr]0x7B,[IntPtr]0x00580001)
+                Start-Sleep -Milliseconds 100
+                [void][XeniaWindow]::PostMessage($hwnd,0x101,[UIntPtr]0x7B,[IntPtr]0xC0580001)
+                $lastCapture = Get-Date
+              }
+              $latest = Get-ChildItem $screenDir -Recurse -File -Filter '*.png' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+              if ($latest) {
+                try {
+                  $bmp = [System.Drawing.Bitmap]::new($latest.FullName)
+                  try {
+                    $colors = [System.Collections.Generic.HashSet[int]]::new()
+                    for ($x=0; $x -lt $bmp.Width; $x += [Math]::Max(1,[int]($bmp.Width/30))) {
+                      for ($y=0; $y -lt $bmp.Height; $y += [Math]::Max(1,[int]($bmp.Height/20))) {
+                        [void]$colors.Add($bmp.GetPixel($x,$y).ToArgb())
+                      }
+                    }
+                    $valid = $bmp.Width -ge 320 -and $bmp.Height -ge 180 -and $colors.Count -ge 8
+                  } finally { $bmp.Dispose() }
+                  if ($valid) {
+                    Copy-Item $latest.FullName evidence/last-guest-frame.png -Force
+                    if ($patch -and $gpu) {
+                      Copy-Item $latest.FullName evidence/01-tu4-boot.png -Force
+                      $capture = '01-tu4-boot.png'
+                      $status = 'passed'
+                      $reason = 'TU patch applied; WARP adapter logged; non-uniform guest framebuffer captured'
+                      break
+                    }
+                  }
+                } catch { Write-Host "Screenshot not yet readable; will retry." }
+              }
+            }
+            if ($status -ne 'passed') { throw 'No confirmed TU4 + WARP + actual guest framebuffer checkpoint before timeout' }
+          } catch {
+            $reason = $_.Exception.Message
+            throw
+          } finally {
+            if ($p -and !$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            if (Test-Path $log) {
+              Copy-Item $log evidence/xenia.log -Force
+              Get-Content $log -Tail 60 | Write-Host
+            }
+            @{
+              scenario = '01-tu4-boot'
+              commit = $env:GITHUB_SHA
+              status = $status
+              reason = $reason
+              title_update_logged = $patch
+              software_adapter_logged = $gpu
+              screenshot = $capture
+              duration_seconds = [int]((Get-Date)-$start).TotalSeconds
+            } | ConvertTo-Json | Set-Content evidence/result.json
+            "### 01-tu4-boot: $status" >> $env:GITHUB_STEP_SUMMARY
+            "$reason" >> $env:GITHUB_STEP_SUMMARY
+            "Evidence artifact: xenia-boot-${{ github.sha }}" >> $env:GITHUB_STEP_SUMMARY
+            'Only engine boot is tested. CoD Xe, Myers4 and AI gameplay remain untested.' >> $env:GITHUB_STEP_SUMMARY
+          }
+      - name: Upload visual evidence and logs (including failures)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xenia-boot-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
