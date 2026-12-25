@@ -107,5 +107,8 @@ therefore **not** unattended.
 Not established. [Microsoft's Community Standards](https://www.xbox.com/en-US/legal/community-standards)
 prohibit tampering and circumventing restrictions, and accounts can be
 suspended. No authorised route for joining a host on modified hardware was
-found. The mod refuses to start while `onlinegame` is set, with no override.
-This blocks acceptance gate A03 and therefore the production release.
+found. The mod blocks online sessions by default. The experimental private-match
+opt-in requires both a positive `xblive_privatematch` flag and a defined false
+`level.rankedMatch`, as represented in the stock-behaviour test stub. The mod
+does not set either flag. Actual console/network behaviour remains unverified.
+This still blocks acceptance gate A03 and therefore the production release.

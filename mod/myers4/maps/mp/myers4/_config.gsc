@@ -14,6 +14,8 @@ load()
 	cfg.brand_client_dvars = number( values["brand_client_dvars"], 1, 0, 1 );
 	cfg.status_interval = number( values["status_interval"], 2, 1, 10 );
 	cfg.hud = number( values["hud"], 1, 0, 1 );
+	// Only an explicit 1 opts in to experimental private-match support.
+	cfg.allow_private_lobbies = isDefined( values["allow_private_lobbies"] ) && values["allow_private_lobbies"] == "1";
 
 	// There is no validated survivor AI, so a lone human can only be a survivor.
 	if ( isDefined( values["solo_role"] ) && values["solo_role"] != "survivor" )

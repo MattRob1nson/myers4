@@ -8,7 +8,7 @@
 | 4 | Internal gametype stays `war` | an unmodified client must recognise it |
 | 5 | Myers4 runs its own round clock and ending | the stock ending leaves the match and touches win/loss stats |
 | 6 | Host control is by text files, not memory writes or a plugin | both ends are existing features; no addresses, SDK or arbitrary commands |
-| 7 | The mod will not start on `onlinegame` | no authorised Xbox Live route exists; a switch would invite misuse |
+| 7 | Offline by default; explicit opt-in for engine-confirmed unranked private matches | game logic can be tested separately from joining; no public/ranked support or network restrictions bypass |
 | 8 | A hunter who dies other than by the last Human's knife voids the round | the brief gives Humans a win only for a knife or time. Falls and map hazards do not hurt the hunter, so this is rare |
 | 9 | Humans can die from falls and map hazards after grace | keeps Old School falling meaningful; counts as an elimination, not a hunter offence |
 | 10 | Pickups stay, but ammunition is removed and all non-knife damage is refused | safe even if a pickup slips through |
