@@ -10,7 +10,7 @@ The host runs Myers4 through CoD Xe. Joining consoles use their ordinary copy of
 - A clean, legally obtained USA/Europe copy of CoD4, extracted to a normal game folder, with title update TU4.
 - An existing working Xbox Live private match setup: verify a stock console can join a standard private match on the host before installing the mod.
 - One stock Xbox 360, Xbox One or Xbox Series console with compatible CoD4 multiplayer access; a second client is useful for multiplayer testing.
-- A Linux computer with Python 3.11 or later, Git and Make for building the mod.
+- Optional for source builds only: a Linux computer with Python 3.11 or later, Git and Make.
 - Optional: a Raspberry Pi on the host's trusted local network, XBDM, a Debian server with HTTPS, and a Discord server for the controller.
 
 CoD Xe `r351` and IW3 Bot Warfare Xenon `v2.5.0-xenon` are the pinned versions. The build integrates Bot Warfare automatically; do not install it separately for Myers4.
@@ -74,7 +74,15 @@ Myers4 loads loose GSC scripts using CoD Xe rather than requiring a custom `patc
 3. Create another private Team Deathmatch on Crash and invite the same stock console.
 4. Verify it joins and plays normally. This checks CoD Xe and the fastfiles independently of Myers4. If it fails, record the exact error before proceeding.
 
-## 4. Build Myers4
+## 4. Download the ready-to-install Myers4 package
+
+Open [GitHub Releases](https://github.com/MattRob1nson/myers4/releases/latest) while signed into your authorized GitHub account. Download the `myers4-YYYY-MM-DD-n.zip` asset (not the automatic source-code ZIP) and `SHA256SUMS.txt`. Release dates use Europe/London time; the final number increments for each build tag that day.
+
+The package includes Myers4, its pinned Bot Warfare scripts and waypoints, and a verified configuration with private-match support enabled. No local build is needed. CoD Xe and its official fastfiles are still installed separately as described in section 3. The private release assets are for personal private use; do not redistribute them without permission.
+
+Optional checksum verification on Linux: save both assets in the same folder and run `sha256sum -c SHA256SUMS.txt`.
+
+### Optional: build from source
 
 On a Linux computer, install the build dependencies:
 
@@ -100,7 +108,7 @@ If the tests or build fail, resolve the error before installing. Tests run in a 
 
 ## 5. Install and configure Myers4
 
-1. Unzip `dist/myers4-1.0.0.zip`. Copy its `_codxe` folder into your CoD4 game copy, merging it with the existing CoD Xe folder.
+1. Unzip the downloaded `myers4-YYYY-MM-DD-n.zip` (or `dist/myers4-1.0.0.zip` if you built from source). Copy its `_codxe` folder into your CoD4 game copy, merging it with the existing CoD Xe folder.
 2. Check the resulting structure:
 
 ```text

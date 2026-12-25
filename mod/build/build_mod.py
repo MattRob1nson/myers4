@@ -90,13 +90,18 @@ def lf(data: bytes) -> bytes:
     return data.replace(b"\r\n", b"\n")
 
 
-def own_files() -> dict[str, bytes]:
+def own_files(private_lobbies: bool = False) -> dict[str, bytes]:
     source = REPO / "mod" / "myers4"
     files = {
         path.relative_to(source).as_posix(): lf(path.read_bytes())
         for path in sorted(source.rglob("*.gsc"))
     }
-    files["config/myers4.cfg"] = lf((REPO / "mod" / "config" / "myers4.cfg").read_bytes())
+    cfg = lf((REPO / "mod" / "config" / "myers4.cfg").read_bytes())
+    if private_lobbies:
+        if cfg.count(b"allow_private_lobbies=0\n") != 1:
+            raise BuildError("expected exactly one default private-lobby setting")
+        cfg = cfg.replace(b"allow_private_lobbies=0\n", b"allow_private_lobbies=1\n", 1)
+    files["config/myers4.cfg"] = cfg
     files["scriptdata/botnames.txt"] = b"[BOT] Mike Myers\n"
     # CoD Xe r351 shows the first line of description.txt in its mod list.
     files["description.txt"] = b"Myers4\n"
@@ -166,13 +171,13 @@ def lint(folder: Path) -> None:
             raise BuildError("the linter reported errors")
 
 
-def build(out: Path, source: Path | None) -> Path:
+def build(out: Path, source: Path | None, *, private_lobbies: bool = False) -> Path:
     with tempfile.TemporaryDirectory() as temp:
         if source is None:
             source = fetch_botwarfare(Path(temp))
         else:
             check_commit(source, BW_COMMIT)
-        files = merge(own_files(), botwarfare_files(source))
+        files = merge(own_files(private_lobbies), botwarfare_files(source))
 
     files[MANIFEST] = manifest(files)
     folder = out / MOD_PREFIX
@@ -225,9 +230,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the Myers4 mod.")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--botwarfare-src", type=Path, help="local Bot Warfare git clone")
+    parser.add_argument("--private-lobbies", action="store_true", help="opt in for this package")
     options = parser.parse_args(args)
     try:
-        archive = build(options.out, options.botwarfare_src)
+        archive = build(options.out, options.botwarfare_src, private_lobbies=options.private_lobbies)
     except BuildError as error:
         print(f"build failed: {error}", file=sys.stderr)
         return 1

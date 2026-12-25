@@ -54,7 +54,7 @@ def test_folder_layout_and_manifest(built: tuple[ModuleType, Path, Path]) -> Non
     build, out, _ = built
     folder = out / "_codxe" / "mods" / "myers4"
     assert (folder / "scriptdata" / "botnames.txt").read_bytes() == b"[BOT] Mike Myers\n"
-    assert (folder / "config" / "myers4.cfg").is_file()
+    assert "allow_private_lobbies=0\n" in (folder / "config" / "myers4.cfg").read_text()
     assert (folder / "description.txt").read_text() == "Myers4\n"
     assert len(list((folder / "scriptdata" / "waypoints").iterdir())) == 16
     assert not (folder / "maps" / "mp" / "bots" / "_menu.gsc").exists()
@@ -108,3 +108,16 @@ def test_collision_with_our_files_is_refused() -> None:
     build = load()
     with pytest.raises(build.BuildError, match="overwrite"):
         build.merge({"maps/mp/a.gsc": b"1"}, {"maps/mp/A.gsc": b"2"})
+
+def test_private_lobby_package_has_verified_opt_in(
+    built: tuple[ModuleType, Path, Path],
+) -> None:
+    build, out, source = built
+    assert build.main(["--out", str(out), "--botwarfare-src", str(source), "--private-lobbies"]) == 0
+    folder = out / "_codxe" / "mods" / "myers4"
+    assert "allow_private_lobbies=1\n" in (folder / "config" / "myers4.cfg").read_text()
+    assert build.verify(folder) == []
+    (archive,) = out.glob("myers4-*.zip")
+    with zipfile.ZipFile(archive) as handle:
+        assert b"allow_private_lobbies=1\n" in handle.read("_codxe/mods/myers4/config/myers4.cfg")
+    assert "allow_private_lobbies=0\n" in (REPO / "mod" / "config" / "myers4.cfg").read_text()
