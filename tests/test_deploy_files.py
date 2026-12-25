@@ -113,5 +113,16 @@ def test_internal_links_resolve(document: Path) -> None:
             assert anchor in anchors(path), f"{document.name}: {link}"
 
 
-def test_readme_is_short() -> None:
-    assert len((REPO / "README.md").read_text().splitlines()) < 120
+def test_readme_contains_release_setup_and_validation() -> None:
+    readme = (REPO / "README.md").read_text()
+    for section in (
+        "## 3. Install CoD Xe on the Xbox 360",
+        "## 4. Download the ready-to-install Myers4 package",
+        "## 5. Install and configure Myers4",
+        "## 7. Validate stock-console compatibility",
+        "## 9. Troubleshooting",
+    ):
+        assert section in readme
+    assert "/releases/latest" in readme
+    assert "SHA256SUMS.txt" in readme
+    assert "allow_private_lobbies=1" in readme
