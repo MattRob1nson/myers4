@@ -100,6 +100,7 @@ jobs:
           $zip = Join-Path $dir $assets[0].name
           Invoke-WebRequest -Uri $assets[0].browser_download_url -OutFile $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne '1488a97b1120285320ee687b6ec6c8df50046992385f643dcc256315b385058c') { throw 'Pinned Xenia archive SHA256 mismatch' }
           if ($assets[0].digest -and $assets[0].digest -ne "sha256:$hash") { throw 'Xenia archive digest mismatch' }
           "Xenia $env:XENIA_TAG $hash" | Set-Content diagnostics/dependency-hashes.txt
           if ($zip.EndsWith('.7z')) {
@@ -111,35 +112,51 @@ jobs:
           "XENIA_EXE=$($exe[0].FullName)" >> $env:GITHUB_ENV
           $plugin = Join-Path $dir 'codxe.xex'
           Invoke-WebRequest -Uri "https://github.com/michaeloliverx/codxe/releases/download/$env:CODXE_TAG/codxe.xex" -OutFile $plugin
-          "CoD Xe $env:CODXE_TAG $((Get-FileHash $plugin -Algorithm SHA256).Hash.ToLowerInvariant())" | Add-Content diagnostics/dependency-hashes.txt
+          $pluginHash = (Get-FileHash $plugin -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($pluginHash -ne 'c06148c3a6ec47f6836e1ca668df42d4dcabd4d1400783753747bc10dc44342f') { throw 'Pinned CoD Xe SHA256 mismatch' }
+          "CoD Xe $env:CODXE_TAG $pluginHash" | Add-Content diagnostics/dependency-hashes.txt
           'Pinned emulator and plugin downloads passed (plugin not executed).' >> $env:GITHUB_STEP_SUMMARY
 
-      - name: Launch Xenia with software rendering, no title
+      - name: Verify Xenia bootstrap (guest rendering not tested)
         if: ${{ !cancelled() && env.XENIA_EXE != '' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $work = Split-Path $env:XENIA_EXE
           $log = Join-Path $work 'xenia.log'
+          @'
+          [D3D12]
+          d3d12_adapter = -2
+          [GPU]
+          gpu = "d3d12"
+          [General]
+          allow_plugins = true
+          allow_game_relative_writes = true
+          '@ | Set-Content -Encoding ascii (Join-Path $work 'xenia-canary.config.toml')
           $p = Start-Process -FilePath $env:XENIA_EXE -WorkingDirectory $work -ArgumentList @('--gpu=d3d12','--d3d12_adapter=-2','--allow_plugins=true','--allow_game_relative_writes=true') -PassThru
           try {
-            $deadline = (Get-Date).AddSeconds(45)
+            $deadline = (Get-Date).AddSeconds(20)
             while ((Get-Date) -lt $deadline) {
               Start-Sleep -Seconds 2
               $p.Refresh()
               if ($p.HasExited) { throw "Xenia exited prematurely (code $($p.ExitCode))" }
               if (Test-Path $log) {
                 $contents = Get-Content $log -Raw -ErrorAction SilentlyContinue
-                if ($contents -match 'DXGI adapter:.*(WARP|Basic Render Driver)') { break }
+                # No title is loaded; allow the process to remain alive for the whole probe.
               }
             }
             $p.Refresh()
             if ($p.HasExited) { throw "Xenia exited prematurely (code $($p.ExitCode))" }
             if (!(Test-Path $log)) { throw 'Xenia did not produce a log' }
             $contents = Get-Content $log -Raw
-            if ($contents -notmatch 'DXGI adapter:.*(WARP|Basic Render Driver)') {
-              throw 'Xenia launch did not independently confirm software adapter selection; inspect log.'
+            $contents | Write-Host
+            if ($contents -notmatch "Build:.*$env:XENIA_TAG") { throw 'Expected pinned Xenia build not reported in startup log' }
+            'Xenia: pinned process remained alive for 20 seconds and logged startup.' >> $env:GITHUB_STEP_SUMMARY
+            if ($contents -match 'DXGI adapter:.*(WARP|Basic Render Driver)') {
+              'Xenia logged a software adapter; guest rendering still not tested.' >> $env:GITHUB_STEP_SUMMARY
+            } else {
+              'Xenia did not log adapter initialization without a title. Guest rendering remains unverified.' >> $env:GITHUB_STEP_SUMMARY
             }
-            'Xenia: process remained alive and logged a software adapter. No game executed.' >> $env:GITHUB_STEP_SUMMARY
+            'CoD4, plugin execution, AI navigation, and real Xbox Live are NOT tested by this workflow.' >> $env:GITHUB_STEP_SUMMARY
           } finally {
             if (!$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
             if (Test-Path $log) { Copy-Item $log diagnostics/xenia.log -Force }
