@@ -49,6 +49,7 @@ jobs:
           d3d12_adapter = -2
           [GPU]
           gpu = "d3d12"
+          render_target_path_d3d12 = "rov"
           [General]
           allow_plugins = true
           allow_game_relative_writes = true
@@ -59,7 +60,7 @@ jobs:
           hid = "nop"
           [Logging]
           flush_log = true
-          log_level = 3
+          log_level = 2
           [Kernel]
           apply_title_update = true
           allow_incompatible_title_update = false
@@ -76,7 +77,7 @@ jobs:
             default_mp_sha256 = (Get-FileHash $game).Hash
             tu4_sha256 = (Get-FileHash $tu).Hash
             emulator = '9f27f98'
-            renderer = 'D3D12 WARP'
+            renderer = 'D3D12 WARP ROV (diagnostic experiment)'
             audio = 'nop (boot-only experiment)'
             input_driver = 'nop (boot-only experiment)'
             checkpoint = 'successful TU patch and non-uniform guest framebuffer'
@@ -101,6 +102,14 @@ jobs:
             public delegate bool EnumProc(IntPtr hwnd, IntPtr param);
             [DllImport("user32.dll")]
             public static extern bool EnumChildWindows(IntPtr hwnd, EnumProc callback, IntPtr param);
+            [StructLayout(LayoutKind.Sequential)]
+            public struct RECT { public int Left,Top,Right,Bottom; }
+            [StructLayout(LayoutKind.Sequential)]
+            public struct POINT { public int X,Y; }
+            [DllImport("user32.dll")]
+            public static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
+            [DllImport("user32.dll")]
+            public static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
             public static string Text(IntPtr hwnd) {
               var text = new System.Text.StringBuilder(4096);
               GetWindowText(hwnd, text, text.Capacity);
@@ -128,7 +137,7 @@ jobs:
           query session 2>&1 | Out-String | Set-Content evidence/windows-sessions.txt
           Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json | Set-Content evidence/video.json
           "Runner session: $((Get-Process -Id $PID).SessionId)" | Add-Content evidence/windows-sessions.txt
-          $p = Start-Process -FilePath $env:XENIA_EXE -WorkingDirectory $root -ArgumentList @('"' + $env:GAME_XEX + '"','--gpu=d3d12','--d3d12_adapter=-2','--apply_title_update=true','--allow_incompatible_title_update=false','--apu=nop','--hid=nop','--flush_log=true','--log_level=3') -PassThru
+          $p = Start-Process -FilePath $env:XENIA_EXE -WorkingDirectory $root -ArgumentList @('"' + $env:GAME_XEX + '"','--gpu=d3d12','--d3d12_adapter=-2','--apply_title_update=true','--allow_incompatible_title_update=false','--apu=nop','--hid=nop','--flush_log=true','--log_level=2','--render_target_path_d3d12=rov') -PassThru
           $status = 'failed'
           $reason = 'No validated checkpoint'
           $patch = $false
@@ -136,6 +145,8 @@ jobs:
           $capture = $null
           $disclaimerHandled = $false
           $lastWindow = ''
+          $profileHostCapture = $false
+          $lastPng = ''
           'elapsed_seconds,session_id,window_handle,cpu_seconds,thread_count,working_set_bytes,log_bytes' | Set-Content evidence/process.csv
           try {
             $deadline = $start.AddMinutes(5)
@@ -144,10 +155,11 @@ jobs:
               Start-Sleep -Seconds 4
               $p.Refresh()
               if ($p.HasExited) { throw "Guest/emulator exited (code $($p.ExitCode))" }
-              $l = if (Test-Path $log) { Get-Content $log -Raw -ErrorAction SilentlyContinue } else { '' }
+              # Both startup markers are in the first 100 lines; bound reads and latch results.
+              $l = if (Test-Path $log) { (Get-Content $log -TotalCount 2000 -ErrorAction SilentlyContinue) -join "`n" } else { '' }
               if ($l -match 'Skipping incompatible title update|Failed to apply title update|XEX patch application failed') { throw 'Xenia reported TU application failure' }
-              $patch = $l -match 'XEX patch applied successfully'
-              $gpu = $l -match 'DXGI adapter:.*(WARP|Basic Render Driver)'
+              $patch = $patch -or ($l -match 'XEX patch applied successfully.*new version: 0\.0\.4\.1')
+              $gpu = $gpu -or ($l -match 'DXGI adapter:.*(WARP|Basic Render Driver)')
               $hwnd = $p.MainWindowHandle
               if ($hwnd -ne [IntPtr]::Zero) {
                 $windowClass = [XeniaWindow]::Class($hwnd)
@@ -173,6 +185,24 @@ jobs:
               $elapsed = [int]((Get-Date)-$start).TotalSeconds
               $bytes = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
               "$elapsed,$($p.SessionId),$($hwnd.ToInt64()),$($p.CPU),$($p.Threads.Count),$($p.WorkingSet64),$bytes" | Add-Content evidence/process.csv
+              # This is separately labeled HOST UI diagnostic evidence, not the guest screenshot.
+              if ($hwnd -ne [IntPtr]::Zero -and $windowClass -eq 'XeniaWindowClass' -and $gpu -and !$profileHostCapture -and $elapsed -gt 20) {
+                try {
+                  $rect = [XeniaWindow+RECT]::new()
+                  $point = [XeniaWindow+POINT]::new()
+                  if ([XeniaWindow]::GetClientRect($hwnd,[ref]$rect) -and [XeniaWindow]::ClientToScreen($hwnd,[ref]$point)) {
+                    $hostBmp = [System.Drawing.Bitmap]::new($rect.Right,$rect.Bottom)
+                    try {
+                      $graphics = [System.Drawing.Graphics]::FromImage($hostBmp)
+                      try {
+                        $graphics.CopyFromScreen($point.X,$point.Y,0,0,$hostBmp.Size)
+                        $hostBmp.Save((Join-Path $PWD 'evidence/diagnostic-host-window.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+                      } finally { $graphics.Dispose() }
+                    } finally { $hostBmp.Dispose() }
+                    $profileHostCapture = $true
+                  }
+                } catch { Write-Host "Host window diagnostic capture failed: $_" }
+              }
               if ($hwnd -ne [IntPtr]::Zero -and $windowClass -ne '#32770' -and $gpu -and (Get-Date) - $lastCapture -ge [TimeSpan]::FromSeconds(12)) {
                 # Xenia's F12 handler calls CaptureGuestOutput; this is not a host desktop screenshot.
                 [void][XeniaWindow]::PostMessage($hwnd,0x100,[UIntPtr]::new(123),[IntPtr]::new(5767169))
@@ -181,7 +211,7 @@ jobs:
                 $lastCapture = Get-Date
               }
               $latest = Get-ChildItem $screenDir -Recurse -File -Filter '*.png' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-              if ($latest) {
+              if ($latest -and $latest.FullName -ne $lastPng) {
                 try {
                   Copy-Item $latest.FullName evidence/last-captured-guest-frame.png -Force
                   $bmp = [System.Drawing.Bitmap]::new($latest.FullName)
@@ -193,6 +223,8 @@ jobs:
                       }
                     }
                     $valid = $bmp.Width -ge 320 -and $bmp.Height -ge 180 -and $colors.Count -ge 8
+                    "$($latest.Name): $($bmp.Width)x$($bmp.Height), sampled colors $($colors.Count), patch=$patch, warp=$gpu" | Add-Content evidence/frames.txt
+                    $lastPng = $latest.FullName
                   } finally { $bmp.Dispose() }
                   if ($valid) {
                     Copy-Item $latest.FullName evidence/last-guest-frame.png -Force
@@ -214,8 +246,10 @@ jobs:
           } finally {
             if ($p -and !$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
             if (Test-Path $log) {
-              Copy-Item $log evidence/xenia.log -Force
-              Get-Content $log -Tail 60 | Write-Host
+              # Keep bounded startup and tail diagnostics rather than huge logs.
+              Get-Content $log -TotalCount 4000 | Set-Content evidence/xenia-startup.log
+              Get-Content $log -Tail 2000 | Set-Content evidence/xenia-tail.log
+              Get-Content evidence/xenia-tail.log -Tail 60 | Write-Host
             }
             @{
               scenario = '01-tu4-boot'
