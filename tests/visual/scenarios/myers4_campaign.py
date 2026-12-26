@@ -97,6 +97,24 @@ def highlight(path):
     record(highlight_pixels=counts)
     return counts.index(max(counts)) if max(counts) >= 75 and sum(c >= 75 for c in counts) == 1 else -1
 
+def row_ocr(path, box, threshold=165):
+    with Image.open(path) as im:
+        gray = im.convert("L").resize((1280, 720))
+        line = gray.crop(box)
+        line = ImageOps.invert(line.point(lambda v: 255 if v > threshold else 0))
+        line = ImageOps.expand(line.resize((line.width*4, line.height*4)), border=12, fill=255)
+        buf = io.BytesIO()
+        line.save(buf, format="PNG")
+    text = subprocess.run(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "7"],
+                          input=buf.getvalue(), capture_output=True, timeout=15, check=True).stdout.decode().strip()
+    record(row_ocr=text, crop=box, screenshot=path.name)
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+def green_pixels(path, box):
+    with Image.open(path) as im:
+        return sum(1 for r,g,b in im.convert("RGB").resize((1280,720)).crop(box).getdata()
+                   if g > r+20 and g > b+20 and g > 80)
+
 def selected_label(path, selected):
     # The selected white text and green A icon confuse full-column OCR.
     # Isolate only the text on the confirmed highlighted row, preserving
@@ -138,27 +156,40 @@ def select_main(label, prefix, initial=None):
             .55 if abs(selected - rows.index(label)) == 1 else 1.1)
     raise RuntimeError("Failed to select " + label)
 
-def wait_frame(prefix, predicate, seconds=90):
+def wait_frame(prefix, predicate, seconds=90, image_predicate=None, retry_selected=None):
     end = time.monotonic() + seconds
     attempt = 0
     while time.monotonic() < end:
         path = shot(f"{prefix}-{attempt:02}")
         text = ocr(path)
-        if predicate(text):
+        if (image_predicate(path) if image_predicate is not None else predicate(text)):
             record(assertion=prefix, passed=True, screenshot=path.name)
             return path
+        if retry_selected and attempt in (1, 4, 7):
+            selected = highlight(path)
+            if selected >= 0 and rows[selected] == retry_selected and selected_label(path, selected) == retry_selected.lower():
+                record(retry_confirm=retry_selected, screenshot=path.name)
+                key("j", 1.0)
         attempt += 1
         time.sleep(2)
     require(False, prefix + " not observed")
 
 try:
     select_main("Mods", "03-mods-navigation", evidence / "02-codxe-mods-menu.png")
-    wait_frame("03-myers4-listed", lambda t: "myers4" in t and "mods" in t)
-    # Only one mod is installed, so the list entry should receive focus.
+    wait_frame("03-myers4-listed", None, image_predicate=lambda p:
+               row_ocr(p, (220,55,325,104), 100) == "mods"
+               and row_ocr(p, (456,126,548,170), 145) == "myers4"
+               and green_pixels(p, (553,131,580,160)) >= 75)
+    # Source r351 selects index 0; actual selected label and A marker verified.
     key("j")
-    wait_frame("04-myers4-selected", lambda t: "myers4" in t and "system link" in t and "split screen" in t, 150)
-    select_main("System Link", "05-system-link-navigation")
-    wait_frame("05-system-link-lobby", lambda t: "system link" in t and ("create game" in t or "join game" in t or "host game" in t))
+    def active(p):
+        log = (root / "xenia.log").read_text(errors="replace")
+        return (row_ocr(p, (4,17,135,38), 100) == "mod myers4"
+                and "[codxe][IW3][ModList] Activating mods/myers4" in log
+                and "[codxe][IW3][FastFiles] Mod zone reload complete" in log)
+    selected_frame = wait_frame("04-myers4-selected", None, 150, image_predicate=active)
+    select_main("System Link", "05-system-link-navigation", selected_frame)
+    wait_frame("05-system-link-lobby", lambda t: "system link" in t and ("create game" in t or "join game" in t or "host game" in t), retry_selected="System Link")
     require(False, "Local lobby reached; further lobby and gameplay checkpoints still require implementation from actual guest evidence")
 except Exception as error:
     record(error=str(error))

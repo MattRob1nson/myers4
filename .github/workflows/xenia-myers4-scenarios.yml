@@ -202,6 +202,8 @@ jobs:
           key: codxe-iw3-fastfiles-v0.1.0-required-v1
       - name: Install pinned CoD Xe integration dependencies and build Myers4 from this commit
         run: bash tests/visual/install-codxe.sh
+      - name: Install pinned upstream offline System Link host patch only
+        run: bash tests/visual/install-systemlink.sh
       - name: Run Myers4 scenario campaign
         run: xvfb-run -a -s '-screen 0 1280x900x24' bash tests/visual/xenia-myers4-scenarios.sh
       - name: Upload private diagnostics and guest screenshots
@@ -211,4 +213,37 @@ jobs:
           name: xenia-scenarios-${{ github.event.pull_request.head.sha || github.sha }}
           path: evidence-linux/
           if-no-files-found: error
+          retention-days: 14
+  virtual-input:
+    name: Hosted Linux virtual controller capability
+    if: >-
+      github.event.repository.private &&
+      ((github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/xenia-myers4-scenarios')) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/xenia-myers4-scenarios'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Prepare four virtual gamepads (no game fixture)
+        run: |
+          set -euo pipefail
+          mkdir -p input-evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-evdev
+          if [[ ! -c /dev/uinput ]]; then sudo modprobe uinput; fi
+          test -c /dev/uinput
+          sudo chmod a+rw /dev/uinput
+          printf '%s\n' 'SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Myers4 CI Controller *", MODE="0666"' | sudo tee /etc/udev/rules.d/99-myers4-ci-input.rules
+          sudo udevadm control --reload-rules
+          /usr/bin/python3 tests/visual/scenarios/check_virtual_pads.py input-evidence
+      - name: Upload controller capability evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xenia-input-capability-${{ github.event.pull_request.head.sha || github.sha }}
+          path: input-evidence/
+          if-no-files-found: warn
           retention-days: 14
