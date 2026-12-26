@@ -289,15 +289,41 @@ try:
     selected_frame = wait_frame("04-myers4-selected", None, 150, image_predicate=active, retry_if=mods_list)
     require("Patcher: Applying patch for: Call of Duty 4: Modern Warfare(415607E6) - Enable COD4 Systemlink" in (root / "xenia.log").read_text(errors="replace"), "Pinned offline System Link patch applied")
     if route == "split-screen":
+        # Actual guest frame S01-split-screen-setup-10.png, run 51985769531:
+        # SPLIT SCREEN SIGNIN and four "Join Game" prompts, not "press A to join".
+        def split_signin(path):
+            return any(row_ocr(path, (220,60,600,105), t) == "split screen signin"
+                       for t in (145,165,195))
+        def join_prompt(path, slot):
+            x = 305 + 480 * (slot % 2)
+            y = 174 + 285 * (slot // 2)
+            return split_signin(path) and any(row_ocr(path, (x,y,x+145,y+36), t) == "join game"
+                                             for t in (145,165,195))
+        def signed_in(path, slot, profile):
+            x = 240 + 480 * (slot % 2)
+            y = 125 + 285 * (slot // 2)
+            text = ocr(path, (x/1280,y/720,(x+320)/1280,(y+125)/720))
+            return split_signin(path) and re.search(r"\b" + profile + r"\b", text) is not None and not join_prompt(path, slot)
+        def local_join(slot, name, prefix):
+            for attempt in range(5):
+                wait_frame(prefix + f"-prompt-{attempt}", None, 60,
+                           image_predicate=lambda p: join_prompt(p,slot))
+                wait_frame(prefix + f"-stable-{attempt}", None, 40,
+                           image_predicate=lambda p: join_prompt(p,slot))
+                key("j", 1.5, slot=slot)
+                for frame in range(4):
+                    path = shot(prefix + f"-result-{attempt}-{frame}")
+                    if signed_in(path,slot,name):
+                        record(assertion=prefix, passed=True, screenshot=path.name, slot=slot, profile=name)
+                        return
+                    if not join_prompt(path,slot):
+                        raise RuntimeError("Local join changed screen; inspect the actual guest frame " + path.name)
+            require(False, "Profile not visibly signed in: " + name)
         select_main("Split Screen", "S01-split-screen-navigation", selected_frame)
-        split = wait_frame("S01-split-screen-setup", lambda t: "split screen" in t and
-                           ("press a to join" in t or "game setup" in t or "start match" in t),
-                           seconds=150, retry_selected="Split Screen")
-        # Only join through an observed local prompt. Never fabricate an
-        # eligible player or alter the engine's session flags.
-        text = ocr(split)
-        if "press a to join" not in text:
-            require(False, "Split Screen setup observed; exact controller join prompt needs inspected guest evidence")
+        wait_frame("S01-split-screen-setup", None, seconds=150,
+                   image_predicate=lambda p: join_prompt(p,0) and join_prompt(p,1),
+                   retry_selected="Split Screen")
+        local_join(0, "myers4", "S01-first-profile-visible")
         pad_request(1, "add")
         until = time.monotonic() + 30
         while time.monotonic() < until:
@@ -306,12 +332,8 @@ try:
             time.sleep(.5)
         require("SDL OnControllerDeviceAdded: Added at index 1" in (root / "xenia.log").read_text(errors="replace"),
                 "SDL assigned second physical-equivalent input device to slot 1")
-        # Connect may have changed the screen. Re-verify join prompt, then
-        # send A only from the newly assigned second virtual controller.
-        wait_frame("S02-second-controller-join-prompt", lambda t: "split screen" in t and "press a to join" in t, seconds=60)
-        key("j", 1.5, slot=1)
-        wait_frame("S02-second-profile-visible", lambda t: "myers4p2" in t and ("split screen" in t or "start match" in t), seconds=100)
-        require(False, "Second local profile visible; real match still required")
+        local_join(1, "myers4p2", "S02-second-profile-visible")
+        require(False, "Two local profiles visible; real match still required")
     require(route == "system-link", "Known scenario route")
     select_main("System Link", "05-system-link-navigation", selected_frame)
     popup = wait_frame("05-system-link-lobby", None, seconds=150,
