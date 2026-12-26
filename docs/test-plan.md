@@ -68,7 +68,7 @@ Set `round_seconds=900` for lines 1 to 8.
 
 1. First 30 seconds: the bot stands still. Knife it. Pass: it is not hurt.
 2. Jump from a height. Pass: Old School high jumps, unlimited sprint.
-3. Pick up a weapon. Pass: pickups exist, but the weapon has no ammunition.
+3. Pick up a weapon and shoot the bot. Pass: the weapon has usable ammo; the bot slows briefly, recovers speed and loses no health. Repeat with a grenade. Record the impact and recovery.
 4. Let the bot find you. Pass: it moves around obstacles and only knifes, never shoots.
 5. Get knifed. Pass: `Mike Myers wins`; you do not respawn before the next round.
 6. Next round, after the 30 seconds, knife the bot. Pass: `Humans win`, only once.
@@ -84,14 +84,14 @@ Set `round_seconds=900` for lines 1 to 8.
 ## E. Two players
 
 1. Both join the lobby before the start. Pass: one is Mike Myers, one is a Human, no bot.
-2. In the first 30 seconds neither can hurt the other, and Mike Myers cannot move.
-3. With only one Human, that Human can knife Mike Myers. Pass.
+2. In the first 30 seconds neither can hurt or slow the other, and Mike Myers cannot move.
+3. After grace, both players shoot and throw grenades at one another. Pass: ammo is consumed normally; no health is lost; opposing movement is reduced briefly then returns to baseline. Repeated hits extend the slowdown, not its strength. With only one Human, that Human can kill Mike Myers by knife melee; even during this phase gunfire and grenade impacts cannot kill.
 4. Next round: the roles swap.
 5. Mike Myers leaves mid-round. Pass: `Round restarted`, no winner, same map again.
 6. The Human leaves mid-round. Pass: the round ends and the remaining person gets a bot.
 7. One plays alone, the second joins mid-round. Pass: spectates, plays next round, bot gone.
 8. Both leave. Pass: `Waiting for players`, no bot.
-9. With three or more Humans, if you can: a Human's knife does nothing until one is left.
+9. With three or more Humans, if you can: a Human's knife can slow Mike Myers, but cannot hurt or kill him until one Human is left.
 
 ## F. Controller and Pi
 
@@ -173,3 +173,4 @@ Use `round_seconds=300`.
    leaves out the settings file, and replaces token values if one ever appears. Read it before you share it.
 
 To get back to a working console at any time, see [rollback](rollback.md#console).
+

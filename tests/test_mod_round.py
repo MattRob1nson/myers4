@@ -14,7 +14,7 @@ def test_idle_with_only_the_host() -> None:
     assert world.host.sessionstate == "spectator"
 
 
-def test_solo_round_has_exactly_one_bot_hunter_with_no_ammo() -> None:
+def test_solo_round_keeps_survivor_ammo_and_exactly_one_knife_only_bot() -> None:
     world = World()
     world.start("Alice")
     world.run(10)
@@ -22,9 +22,11 @@ def test_solo_round_has_exactly_one_bot_hunter_with_no_ammo() -> None:
     bot, alice = world.bots()[0], world.player("Alice")
     assert world.hunter() is bot
     assert world.humans() == [alice]
-    for player in (bot, alice):
-        assert list(player.weapons) == ["beretta_mp"]
-        assert (player.weapons["beretta_mp"].clip, player.weapons["beretta_mp"].stock) == (0, 0)
+    assert list(bot.weapons) == ["beretta_mp"]
+    assert (bot.weapons["beretta_mp"].clip, bot.weapons["beretta_mp"].stock) == (0, 0)
+    assert alice.weapons["skorpion_mp"].clip == 20
+    assert alice.weapons["skorpion_mp"].stock == 40
+    assert alice.weapons["frag_grenade_mp"].clip == 2
     assert world.engine.dvars["g_teamname_axis"] == "Mike Myers"
     assert alice.client_dvars["g_teamname_allies"] == "Humans"
 
@@ -46,17 +48,132 @@ def test_hunter_is_frozen_in_grace_and_damage_is_denied() -> None:
     assert not bot.controls_frozen and not bot.bot.isfrozen
 
 
-def test_gun_and_grenade_damage_denied() -> None:
+def test_gun_and_grenade_hits_slow_both_roles_without_damage() -> None:
     world = World()
     world.hunt("Alice", "Bob", "Cara")
     hunter = world.hunter()
     victim = world.humans()[0]
-    for means in ("MOD_PISTOL_BULLET", "MOD_RIFLE_BULLET", "MOD_GRENADE_SPLASH"):
-        world.engine.damage(victim, hunter, means)
-        world.engine.damage(hunter, victim, means)
+    for means in ("MOD_PISTOL_BULLET", "MOD_RIFLE_BULLET", "MOD_HEAD_SHOT",
+                  "MOD_GRENADE", "MOD_GRENADE_SPLASH", "MOD_PROJECTILE",
+                  "MOD_PROJECTILE_SPLASH", "MOD_EXPLOSIVE", "MOD_IMPACT"):
+        world.engine.damage(victim, hunter, means, amount=100000)
+        world.engine.damage(hunter, victim, means, amount=100000)
+        world.run(0.1)
+        assert victim.health == 100 and hunter.health == 100
+        assert victim.move_speed_scale == hunter.move_speed_scale == 0.7
     world.run(1)
-    assert victim.health == 100 and hunter.health == 100
+    assert victim.move_speed_scale == hunter.move_speed_scale == 1.0
     assert world.phase == "HUNT"
+    assert world.results() == []
+
+
+def test_player_controlled_hunter_keeps_ammo_and_pickups() -> None:
+    from gscvm.engine import Weapon
+
+    world = World()
+    world.hunt("Alice", "Bob", "Cara")
+    for player in (world.hunter(), *world.humans()):
+        assert player.weapons["skorpion_mp"].clip == 20
+        assert player.weapons["frag_grenade_mp"].clip == 2
+        player.weapons["m249saw_mp"] = Weapon(clip=30, stock=60)
+        player.weapons["skorpion_mp"].clip -= 1
+    world.run(2)
+    for player in (world.hunter(), *world.humans()):
+        assert player.weapons["skorpion_mp"].clip == 19
+        assert player.weapons["m249saw_mp"].clip == 30
+        assert player.weapons["m249saw_mp"].stock == 60
+
+
+def test_solo_bot_can_be_slowed_by_survivor_without_losing_health() -> None:
+    world = World()
+    world.hunt("Alice")
+    bot, human = world.bots()[0], world.player("Alice")
+    world.engine.damage(bot, human, "MOD_RIFLE_BULLET", amount=100000)
+    world.run(0.1)
+    assert bot.move_speed_scale == 0.7
+    assert bot.health == 100
+    assert bot.weapons["beretta_mp"].clip == 0
+    world.run(1)
+    assert bot.move_speed_scale == 1.0
+    assert bot.health == 100
+    assert world.phase == "LAST_HUMAN"
+
+
+
+def test_impact_refreshes_but_never_stacks_slow() -> None:
+    world = World()
+    world.hunt("Alice", "Bob", "Cara")
+    target, attacker = world.hunter(), world.humans()[0]
+    world.engine.damage(target, attacker, "MOD_RIFLE_BULLET")
+    world.run(0.5)
+    assert target.move_speed_scale == 0.7
+    world.engine.damage(target, attacker, "MOD_RIFLE_BULLET")
+    world.run(0.5)
+    assert target.move_speed_scale == 0.7
+    world.run(0.4)
+    assert target.move_speed_scale == 1.0
+    assert target.health == 100
+
+
+def test_grace_friendly_fire_spectators_and_world_do_not_slow() -> None:
+    world = World()
+    world.start("Alice", "Bob", "Cara")
+    hunter, (first, second) = world.hunter(), world.humans()
+    world.engine.damage(hunter, first, "MOD_RIFLE_BULLET")
+    world.engine.damage(first, hunter, "MOD_GRENADE_SPLASH")
+    world.run(0.1)
+    assert hunter.move_speed_scale == first.move_speed_scale == 1.0
+    assert hunter.controls_frozen
+    world.wait_phase("HUNT")
+    world.engine.damage(first, second, "MOD_RIFLE_BULLET")
+    world.engine.damage(first, world.host, "MOD_PISTOL_BULLET")
+    world.engine.damage(hunter, None, "MOD_FALLING")
+    world.engine.damage(hunter, hunter, "MOD_GRENADE_SPLASH")
+    world.run(0.1)
+    assert first.move_speed_scale == hunter.move_speed_scale == 1.0
+    assert first.health == hunter.health == 100
+
+
+def test_last_human_cannot_kill_hunter_with_gun_grenade_or_impact() -> None:
+    world = World()
+    world.hunt("Alice", "Bob")
+    hunter, human = world.hunter(), world.humans()[0]
+    assert world.phase == "LAST_HUMAN"
+    for means in ("MOD_RIFLE_BULLET", "MOD_HEAD_SHOT", "MOD_GRENADE_SPLASH", "MOD_IMPACT"):
+        world.engine.damage(hunter, human, means, amount=100000)
+        world.run(0.1)
+        assert hunter.health == 100 and hunter.move_speed_scale == 0.7
+        assert world.results() == []
+    world.knife(hunter, human)
+    world.run(0.5)
+    assert world.results() == [("humans_win", "hunter_knifed")]
+    assert hunter.move_speed_scale == 1.0
+
+
+def test_non_oldschool_impact_restores_stock_assault_speed() -> None:
+    world = World(oldschool=0)
+    world.hunt("Alice", "Bob")
+    hunter, human = world.hunter(), world.humans()[0]
+    assert human.move_speed_scale == 0.95
+    assert human.weapons["m16_mp"].clip == 20
+    world.engine.damage(human, hunter, "MOD_RIFLE_BULLET")
+    world.run(0.1)
+    assert abs(human.move_speed_scale - 0.665) < 0.0001
+    world.run(1)
+    assert human.move_speed_scale == 0.95
+    assert human.health == 100
+
+
+def test_impact_does_not_reset_existing_environmental_health_loss() -> None:
+    world = World()
+    world.hunt("Alice", "Bob", "Cara")
+    hunter, human = world.hunter(), world.humans()[0]
+    world.engine.damage(human, None, "MOD_FALLING", amount=20)
+    world.run(0.1)
+    assert human.health == 80
+    world.engine.damage(human, hunter, "MOD_RIFLE_BULLET", amount=100000)
+    world.run(0.1)
+    assert human.health == 80 and human.move_speed_scale == 0.7
 
 
 def test_solo_human_wins_by_knifing_the_hunter() -> None:
@@ -101,6 +218,7 @@ def test_elimination_spectates_and_last_human_can_knife_back() -> None:
     world.knife(hunter, second)  # not yet the last human
     world.run(0.5)
     assert hunter.health == 100
+    assert hunter.move_speed_scale == 0.7
     world.knife(first, hunter)
     world.run(4)
     assert world.phase == "LAST_HUMAN"

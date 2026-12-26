@@ -1,0 +1,51 @@
+{
+  "id": "nonlethal-firearms-and-knife-finale",
+  "kind": "in-engine-gameplay-and-hardware-regression",
+  "fixture": "CoD4 TU4 with pinned CoD Xe and exact candidate Myers4 package; stock Backlot; host spectator; three joined eligible player-controlled profiles",
+  "inputs": [
+    "Verify stock weapons/usable ammo and pick up another weapon",
+    "During grace fire both ways and confirm no health damage or slow, hunter frozen",
+    "After release fire opposing bullets and throw explosives; record each victim health and movement scale before, during, and after impact using read-only genuine engine observation",
+    "Repeat impacts before expiry; verify refresh without stacking, and recovery",
+    "Knife hunter before the final survivor; verify no damage",
+    "Hunter knives one survivor; final survivor uses gunfire and grenade impact, then knife melee",
+    "Repeat solo with the AI hunter, verifying the slow and recovery and that it never fires"
+  ],
+  "checkpoints": [
+    {
+      "id": "combat-stock-ammo",
+      "expected": "Both human-controlled roles have usable ammo, pickups retain ammo, fire/reload consume and replenish ammo normally; real HUD and guest observations",
+      "screenshots": ["combat-stock-ammo-*.png"]
+    },
+    {
+      "id": "combat-grace-protection",
+      "expected": "Hunter frozen, opposing attacks do not reduce health or apply slowdown in grace",
+      "screenshots": ["combat-grace-protection-*.png"]
+    },
+    {
+      "id": "combat-opposing-impact-slow",
+      "expected": "Opposing bullet and explosive hits for both roles preserve current health and apply 0.7 times baseline movement scale; repeated hits refresh only; recovery after expiry",
+      "screenshots": ["combat-opposing-impact-slow-*.png"]
+    },
+    {
+      "id": "combat-early-melee-protection",
+      "expected": "A survivor's melee before LAST_HUMAN does not damage the hunter; hunter remains alive",
+      "screenshots": ["combat-early-melee-protection-*.png"]
+    },
+    {
+      "id": "combat-final-knife-only",
+      "expected": "Hunter immune to even headshots, explosives and grenade impact at LAST_HUMAN; the final survivor's legal melee produces exactly one humans_win/hunter_knifed outcome",
+      "screenshots": ["combat-final-knife-only-*.png"]
+    },
+    {
+      "id": "combat-ai-knife-only-impact",
+      "expected": "Solo bot retains knife-only behavior, opposing fire slows it, health remains unchanged and movement recovers",
+      "screenshots": ["combat-ai-knife-only-impact-*.png"]
+    }
+  ],
+  "not_covered": [
+    "Physical Xbox stock-client presentation until separately observed",
+    "Custom Mike Myers model compatibility"
+  ],
+  "failure_evidence": ["Actual guest screenshots", "Observed health, movement, and ammo measurements", "Host telemetry and engine log"]
+}

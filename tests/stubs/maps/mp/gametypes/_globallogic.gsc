@@ -143,11 +143,18 @@ spawnPlayer()
 	self.health = 100;
 	[[level.onSpawnPlayer]]();
 
-	// Old school loadout, so the mod's weapon policy has something to strip.
+	// Distinct fixture loadouts for Old School and the stock assault class.
 	self takeAllWeapons();
-	self giveWeapon( "skorpion_mp" );
-	self setWeaponAmmoClip( "skorpion_mp", 20 );
-	self setWeaponAmmoStock( "skorpion_mp", 40 );
+	primary = "skorpion_mp";
+	self setMoveSpeedScale( 1.0 );
+	if ( !level.oldschool )
+	{
+		primary = "m16_mp";
+		self setMoveSpeedScale( 0.95 );
+	}
+	self giveWeapon( primary );
+	self setWeaponAmmoClip( primary, 20 );
+	self setWeaponAmmoStock( primary, 40 );
 	self giveWeapon( "frag_grenade_mp" );
 	self setWeaponAmmoClip( "frag_grenade_mp", 2 );
 	self freezeControls( false );

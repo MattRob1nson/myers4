@@ -1,6 +1,6 @@
 # Myers4 — Xbox Live Private Match Setup
 
-Myers4 is a Mike Myers game mode for **Call of Duty 4: Modern Warfare (Xbox 360, TU4)**, designed for invite-only Xbox Live private matches. One player is the knife-only hunter and everyone else survives. When there is only one human player, Bot Warfare provides the hunter. A Raspberry Pi agent and a Discord controller optionally add live round information, map voting and remote round restarts.
+Myers4 is a Mike Myers game mode for **Call of Duty 4: Modern Warfare (Xbox 360, TU4)**, designed for invite-only Xbox Live private matches. One player is the hunter and everyone else survives. Only legal melee kills decide player-versus-player eliminations; player-controlled roles can shoot and throw grenades for non-lethal slowing hits. When there is only one human player, Bot Warfare provides the hunter. A Raspberry Pi agent and a Discord controller optionally add live round information, map voting and remote round restarts.
 
 The host runs Myers4 through CoD Xe. Joining consoles use their ordinary copy of CoD4; the design does not require installing Myers4 on clients. Actual stock-client joining, bot behaviour and automatic map changes in private matches remain to be validated on hardware. Public and ranked matches are blocked by the mod's eligibility check.
 
@@ -178,8 +178,9 @@ Expected gameplay:
 
 - The host spectates and the first human plays against `[BOT] Mike Myers`.
 - With two or more humans, a human becomes the hunter and the solo bot is removed at the next round.
-- Hunters are held during the grace period. Gun damage is rejected; the hunter hunts with the knife.
-- With only one human surviving, that player may knife the hunter.
+- Hunters are held during the grace period; no player combat damage or impact slowdown is applied.
+- Player-controlled hunters and survivors keep normal stock/Old School weapons, ammunition and pickups. Opposing gunfire, explosive hits and early survivor melee do not reduce health, but refresh a brief 30% movement slowdown (750 ms). The AI hunter remains knife-only. Native hit markers and actual physical-console slowdown still require verification.
+- The hunter can eliminate survivors only with melee. With only one human surviving, that player may kill the hunter only by knife melee; bullets, explosives and grenade impacts remain non-lethal. Environmental damage to survivors retains the existing rules.
 - The round ends on the last elimination, timer expiration or applicable rule outcome.
 - Players joining mid-round spectate until the next round.
 - The next map is selected automatically, or by a Discord vote if the controller is configured.
@@ -195,7 +196,7 @@ Run these tests in order using consenting players in the private lobby. Record c
 | 1 | Standard private match without CoD Xe | Stock client joins, spawns, moves |
 | 2 | CoD Xe without a selected mod | Stock client still joins and plays |
 | 3 | Myers4, one stock client | HUD, human role and bot hunter appear |
-| 4 | Grace period, knife rules, timer | Correct timing, no prohibited damage, correct winner |
+| 4 | Grace, loaded weapons, impact slowdown, knife rules, timer | Both player roles can fire and use pickups; opposing impacts briefly slow without damage; only legal knife eliminations; correct winner |
 | 5 | Second client and mid-round joins | Human hunter, no solo bot after next round |
 | 6 | Map change and rejoin | Both clients remain connected through three map changes; reconnect works |
 | 7 | Rank, XP, unlocks and options | Compare with pre-test records; no lasting changes |
@@ -346,3 +347,4 @@ To revert, unload Myers4, restart the game, restore your original console config
 - [Licence](LICENSE)
 
 Myers4 is an independent community project. The private-match script logic has passed automated simulation tests; physical-console, stock-client, map-transition and live Discord acceptance tests are not established. Treat this guide as a staged setup and validation procedure, not a certification of production readiness.
+

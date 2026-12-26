@@ -57,6 +57,8 @@ spawnAs( role )
 {
 	self.m4_role = role;
 	self.m4_alive = true;
+	self.m4_slow_until = 0;
+	self.m4_speed_base = 1.0;
 
 	team = "allies";
 	if ( role == "hunter" )
@@ -79,6 +81,7 @@ spawnAs( role )
 
 makeSpectator()
 {
+	self clearImpact();
 	self.pers["team"] = "spectator";
 	self.team = "spectator";
 	self.sessionteam = "spectator";
@@ -107,26 +110,78 @@ weaponPolicy()
 
 	self waittill( "spawned_player" );
 
-	self takeAllWeapons();
+	// Player-controlled roles keep the stock class/Old School weapons,
+	// ammunition and pickups. Retain knife-only AI (Bot Warfare fire off).
 	self clearPerks();
-	self giveWeapon( "beretta_mp" );
-	self emptyWeapons();
-	self switchToWeapon( "beretta_mp" );
+	if ( self isBot() )
+	{
+		self takeAllWeapons();
+		self giveWeapon( "beretta_mp" );
+		self emptyWeapons();
+		self switchToWeapon( "beretta_mp" );
+	}
+	self.m4_speed_base = self spawnSpeedScale();
+
 	// Let Bot Warfare reset its own spawn state before freezing.
 	wait 0.05;
-
+	nextPolicy = getTime();
 	while ( self isActive() )
 	{
-		self emptyWeapons();
-		if ( self.m4_role == "hunter" && level.m4.phase == "GRACE" )
-			self setFrozen( true );
-		wait 0.5;
+		if ( self.m4_slow_until > 0 && getTime() >= self.m4_slow_until )
+			self clearImpact();
+
+		if ( getTime() >= nextPolicy )
+		{
+			if ( self isBot() )
+				self emptyWeapons();
+			if ( self.m4_role == "hunter" && level.m4.phase == "GRACE" )
+				self setFrozen( true );
+			nextPolicy = getTime() + 500;
+		}
+		wait 0.1;
 	}
+}
+
+// Stock Old School and the knife-only bot use normal speed; the non-Old
+// School stock assault class has rifle movement speed. The actual primary
+// weapon class determines the baseline, so restoring after an impact does
+// not accidentally grant a heavy loadout extra speed.
+spawnSpeedScale()
+{
+	if ( level.oldschool || self isBot() )
+		return 1.0;
+
+	primaries = self getWeaponsListPrimaries();
+	if ( primaries.size )
+	{
+		kind = weaponClass( primaries[0] );
+		if ( kind == "rifle" )
+			return 0.95;
+		if ( kind == "mg" )
+			return 0.875;
+	}
+	return 1.0;
+}
+
+applyImpact()
+{
+	// Each opposing non-lethal hit refreshes the same brief slow. Do not
+	// multiply the previous scale or allow impacts to stack indefinitely.
+	self.m4_slow_until = getTime() + 750;
+	self setMoveSpeedScale( self.m4_speed_base * 0.7 );
+}
+
+clearImpact()
+{
+	if ( !isDefined( self.m4_slow_until ) || self.m4_slow_until <= 0 )
+		return;
+	self.m4_slow_until = 0;
+	self setMoveSpeedScale( self.m4_speed_base );
 }
 
 emptyWeapons()
 {
-	// The knife needs a held weapon; old school pickups stay in the world but get no ammo.
+	// AI needs a held weapon for melee; only its pickups are kept empty.
 	list = self getWeaponsList();
 	if ( !list.size )
 	{
@@ -143,6 +198,8 @@ emptyWeapons()
 
 setFrozen( frozen )
 {
+	if ( frozen )
+		self clearImpact();
 	self freezeControls( frozen );
 	if ( self isBot() && isDefined( self.bot ) )
 		self maps\mp\bots\_bot_utility::BotFreezeControls( frozen );
@@ -161,9 +218,17 @@ roleOf( attacker, victim )
 
 onDamage( eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc, psOffsetTime )
 {
+	if ( !self isActive() || self.sessionstate != "playing" || iDamage <= 0 )
+		return;
+
 	attackerRole = roleOf( eAttacker, self );
 	if ( !maps\mp\myers4\_rules::damageAllowed( level.m4.phase, attackerRole, self.m4_role, sMeansOfDeath ) )
+	{
+		if ( maps\mp\myers4\_rules::impactAllowed( level.m4.phase, attackerRole, self.m4_role, sMeansOfDeath )
+			&& isDefined( eAttacker.m4_alive ) && eAttacker.m4_alive )
+			self applyImpact();
 		return;
+	}
 
 	self maps\mp\gametypes\_globallogic::Callback_PlayerDamage( eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc, psOffsetTime );
 }
@@ -180,6 +245,7 @@ recordDeath( attacker, means )
 	if ( !self isActive() )
 		return;
 
+	self clearImpact();
 	self.m4_alive = false;
 	if ( self.m4_role == "hunter" )
 	{

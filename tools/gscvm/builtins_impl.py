@@ -395,6 +395,12 @@ def _freezecontrols(e: Engine, obj: Value, a: list[Value]) -> Value:
     return None
 
 
+@builtin("setmovespeedscale")
+def _setmovespeedscale(e: Engine, obj: Value, a: list[Value]) -> Value:
+    _player(obj).move_speed_scale = float(a[0])
+    return None
+
+
 @builtin("setclientdvar", "setclientdvars")
 def _setclientdvar(e: Engine, obj: Value, a: list[Value]) -> Value:
     player = _player(obj)
@@ -519,6 +525,14 @@ _FUNCTIONS["getweaponammostock"] = _get_ammo("stock")
 @builtin("getweaponslist", "getweaponslistprimaries")
 def _getweaponslist(e: Engine, obj: Value, a: list[Value]) -> Value:
     return GArray(enumerate(_player(obj).weapons))
+
+
+@builtin("weaponclass")
+def _weaponclass(e: Engine, obj: Value, a: list[Value]) -> Value:
+    # Stock weapon types used by the simulation fixtures, not an engine asset database.
+    classes = {"skorpion_mp": "smg", "m16_mp": "rifle", "m249saw_mp": "mg",
+               "beretta_mp": "pistol", "frag_grenade_mp": "grenade"}
+    return classes.get(a[0], "")
 
 
 @builtin("getcurrentweapon")

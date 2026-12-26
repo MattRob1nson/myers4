@@ -48,6 +48,7 @@ class Player(GStruct):
         "client_dvars",
         "messages",
         "controls_frozen",
+        "move_speed_scale",
         "engine",
     }
     readonly: ClassVar[frozenset[str]] = frozenset({"name", "isbot", "pers"})
@@ -86,6 +87,7 @@ class Player(GStruct):
         self.client_dvars: dict[str, str] = {}
         self.messages: list[str] = []
         self.controls_frozen = False
+        self.move_speed_scale = 1.0
 
     def check_field(self, name: str, value: Value) -> None:
         super().check_field(name, value)

@@ -20,6 +20,32 @@ def test_damage(case: dict[str, object]) -> None:
     assert bool(allowed) is case["allow"]
 
 
+@pytest.mark.parametrize(
+    ("phase", "attacker", "victim", "means", "allowed"),
+    [
+        ("HUNT", "human", "hunter", "MOD_RIFLE_BULLET", True),
+        ("HUNT", "hunter", "human", "MOD_PISTOL_BULLET", True),
+        ("LAST_HUMAN", "human", "hunter", "MOD_HEAD_SHOT", True),
+        ("LAST_HUMAN", "human", "hunter", "MOD_IMPACT", True),
+        ("HUNT", "human", "hunter", "MOD_MELEE", True),
+        ("LAST_HUMAN", "human", "hunter", "MOD_MELEE", False),
+        ("LAST_HUMAN", "hunter", "human", "MOD_MELEE", False),
+        ("GRACE", "human", "hunter", "MOD_GRENADE_SPLASH", False),
+        ("IDLE", "hunter", "human", "MOD_RIFLE_BULLET", False),
+        ("ENDING", "human", "hunter", "MOD_RIFLE_BULLET", False),
+        ("HUNT", "human", "human", "MOD_GRENADE_SPLASH", False),
+        ("HUNT", "self", "hunter", "MOD_GRENADE_SPLASH", False),
+        ("HUNT", "none", "hunter", "MOD_FALLING", False),
+        ("HUNT", "spectator", "hunter", "MOD_PISTOL_BULLET", False),
+        ("HUNT", "eliminated", "hunter", "MOD_PROJECTILE", False),
+    ],
+)
+def test_nonlethal_impact(phase: str, attacker: str, victim: str, means: str, allowed: bool) -> None:
+    assert bool(call("impactAllowed", phase, attacker, victim, means)) is allowed
+    if allowed:
+        assert not call("damageAllowed", phase, attacker, victim, means)
+
+
 @pytest.mark.parametrize("case", FIXTURES["evaluate"], ids=lambda c: c["name"])
 def test_evaluate(case: dict[str, object]) -> None:
     result = call(
