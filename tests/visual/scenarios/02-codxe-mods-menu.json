@@ -16,7 +16,7 @@
   "dependency_versions": "recorded in dependencies.txt; plugin binary SHA256 in codxe-provenance.json",
   "inputs": [
     "launch default_mp.xex",
-    "F12 guest capture at 12-second cadence"
+    "F12 guest capture at 5-second cadence"
   ],
   "checkpoints": [
     {
@@ -25,7 +25,7 @@
     },
     {
       "id": "mods-menu",
-      "expected": "Two distinct guest captures each OCR-confirm Mods plus at least one stock multiplayer menu label",
+      "expected": "Two consecutive, distinct valid guest captures each OCR-confirm the exact Mods row plus at least two stock multiplayer menu labels in the menu-column crop; screenshots are original uncropped PNGs",
       "screenshots": [
         "02-codxe-mods-menu-first.png",
         "02-codxe-mods-menu.png"
@@ -43,5 +43,13 @@
     "integration-log.txt",
     "result.json",
     "ocr.txt"
-  ]
+  ],
+  "fastfiles": {
+    "version": "v0.1.0",
+    "sha256": {
+      "codxe_common_mp.ff": "8e9be35e1a16691aaf7b3aebeeb6f81de3d60deb6050ea9e096ca10181f21973",
+      "codxe_ui_mp.ff": "175c1cb6f1bbf1f1dc1a7ffee0372f510a31986d9577d500e6760aaadaa61ac0"
+    }
+  },
+  "optional_game_patches": "none (TU4 still applied)"
 }

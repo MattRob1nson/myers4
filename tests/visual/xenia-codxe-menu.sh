@@ -59,7 +59,7 @@ last_capture=-30
 last_png=''
 matches=0
 while (( SECONDS-start < 360 )); do
-  sleep 4
+  sleep 2
   if [[ -f "$log" ]]; then
     if grep -m1 -q 'XEX patch applied successfully.*new version: 0[.]0[.]4[.]1' "$log"; then patch=true; fi
     if grep -m1 -q 'Loaded Myers4 [(]GUID: E030000000000004[)] to slot 0' "$log"; then profile=true; fi
@@ -70,7 +70,7 @@ while (( SECONDS-start < 360 )); do
   if ! kill -0 "$pid" 2>/dev/null; then reason='Native Xenia exited before integration checkpoint'; exit 1; fi
   window=$(xdotool search --onlyvisible --name 'Call of Duty 4' 2>/dev/null | head -n 1 || true)
   printf '%s,%s,%s,%s,%s,%s,%s,%s\n' "$((SECONDS-start))" "$pid" "$window" "$patch" "$profile" "$gpu" "$plugin" "$menu" >> "$evidence/process.csv"
-  if [[ -n "$window" ]] && (( SECONDS-last_capture >= 12 )); then
+  if [[ -n "$window" ]] && (( SECONDS-last_capture >= 5 )); then
     last_capture=$SECONDS
     xdotool getwindowname "$window" >> "$evidence/windows.txt" || true
     timeout 3 xdotool windowfocus "$window" || true
@@ -78,6 +78,20 @@ while (( SECONDS-start < 360 )); do
   fi
   png=$(find "$root/screenshots" -type f -name '*.png' -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -1 | cut -d' ' -f2- || true)
   if [[ -n "$png" && "$png" != "$last_png" ]]; then
+    # F12 starts asynchronous PNG writes. Do not mark a filename consumed
+    # or overwrite the last valid diagnostic until the original has decoded.
+    if ! /usr/bin/python3 - "$png" <<'PYFRAME'
+from PIL import Image
+import sys
+try:
+    with Image.open(sys.argv[1]) as frame:
+        frame.verify()
+    with Image.open(sys.argv[1]) as frame:
+        frame.load()
+except (OSError, ValueError, SyntaxError):
+    sys.exit(1)
+PYFRAME
+    then continue; fi
     cp "$png" "$evidence/last-captured-guest-frame.png"
     last_png="$png"
     # OCR asserts the actual rendered menu, not just a non-black frame.
@@ -90,7 +104,7 @@ while (( SECONDS-start < 360 )); do
           capture=02-codxe-mods-menu.png
           menu=true
           status=passed
-          reason='Pinned plugin loaded, and two distinct guest captures show the Mods menu and a stock menu label'
+          reason='Pinned plugin loaded, and two distinct guest captures show the Mods row and at least two stock menu labels'
           exit 0
         fi
       fi

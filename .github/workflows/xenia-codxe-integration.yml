@@ -176,7 +176,11 @@ jobs:
       - name: Verify and install fastfiles into disposable game copy
         run: |
           set -euo pipefail
+          # Hashes obtained from official v0.1.0 in run 51950128840.
           (cd codxe-fastfiles && sha256sum --strict -c SHA256SUMS)
+          (cd codxe-fastfiles && printf '%s\n' \
+            '8e9be35e1a16691aaf7b3aebeeb6f81de3d60deb6050ea9e096ca10181f21973  codxe_common_mp.ff' \
+            '175c1cb6f1bbf1f1dc1a7ffee0372f510a31986d9577d500e6760aaadaa61ac0  codxe_ui_mp.ff' | sha256sum --strict -c -)
           mkdir -p fixture/game/_codxe/zone evidence-linux
           for file in codxe_common_mp.ff codxe_ui_mp.ff; do
             test -s "codxe-fastfiles/$file"

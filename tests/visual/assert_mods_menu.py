@@ -9,11 +9,11 @@ from PIL import Image, ImageOps
 
 
 def is_mods_menu(text: str) -> bool:
-    text = re.sub(r"[^a-z0-9]+", " ", text.lower())
-    return bool(re.search(r"\bmods\b", text)) and any(
-        re.search(r"\b" + label + r"\b", text)
+    rows = [re.sub(r"[^a-z0-9]+", " ", row.lower()).strip() for row in text.splitlines()]
+    return "mods" in rows and sum(
+        any(re.search(r"\b" + label + r"\b", row) for row in rows)
         for label in ("system link", "xbox live", "split screen", "options")
-    )
+    ) >= 2
 
 
 def main() -> int:
@@ -23,15 +23,20 @@ def main() -> int:
             gray = ImageOps.autocontrast(image.convert("L"))
             if gray.width < 320 or gray.height < 180:
                 return 1
-            # Whole guest and left-side menu at 2x; preserves original evidence.
-            regions = (gray, gray.crop((0, 0, gray.width * 2 // 3, gray.height)))
+            # Exact menu-column region, measured from the real r351 guest
+            # frame in run 51950128840. The animated background and logo
+            # interfere with whole-frame OCR. Crop only for the assertion;
+            # the artifact remains the original full-resolution guest PNG.
+            w, h = gray.size
+            region = gray.crop((int(w * 0.16), int(h * 0.42), int(w * 0.35), int(h * 0.77)))
+            region = ImageOps.autocontrast(region)
+            region = region.resize((region.width * 3, region.height * 3))
             all_text = []
-            for region in regions:
-                region = region.resize((region.width * 2, region.height * 2))
+            for psm in ("6", "11"):
                 buf = io.BytesIO()
                 region.save(buf, format="PNG")
                 result = subprocess.run(
-                    ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "11"],
+                    ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", psm],
                     input=buf.getvalue(),
                     capture_output=True,
                     timeout=15,
