@@ -1,0 +1,211 @@
+name: Xenia Myers4 scenarios
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: xenia-scenarios-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  boot:
+    name: Myers4 in-engine scenario campaign
+    if: >-
+      github.event.repository.private &&
+      ((github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/xenia-myers4-scenarios')) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/xenia-myers4-scenarios'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Reclaim and verify hosted runner disk space before cache restore
+        run: |
+          set -euo pipefail
+          mkdir -p evidence-linux
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | tee evidence-linux/disk-before.txt
+          # These are preinstalled SDKs on the disposable GitHub-hosted VM.
+          # Neither Xenia nor the test uses them. Never delete the fixture,
+          # checkout, or the general tool cache (Python is still needed).
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get clean
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | tee evidence-linux/disk-after-cleanup.txt
+      - name: Install CPU Vulkan and virtual X11 display dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p evidence-linux
+          sudo apt-get update -qq
+          sudo apt-get install -y mesa-vulkan-drivers vulkan-tools xvfb xauth xdotool python3-pil tesseract-ocr tesseract-ocr-eng libgtk-3-0t64 libx11-xcb1
+          dpkg-query -W mesa-vulkan-drivers vulkan-tools xvfb xdotool python3-pil tesseract-ocr tesseract-ocr-eng libgtk-3-0t64 > evidence-linux/dependencies.txt
+          uname -a > evidence-linux/runner.txt
+      - name: Verify available space for compressed and extracted cache
+        run: |
+          set -euo pipefail
+          sudo apt-get clean
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | tee evidence-linux/disk-before-restore.txt
+          # Cache restore can temporarily require both the 6.52 GB archive
+          # and 6.94 GB extracted data, plus emulator and shader cache.
+          # Require at least 18 GiB free before starting the restore.
+          for dir in "$GITHUB_WORKSPACE" "$RUNNER_TEMP"; do
+            available=$(df -B1 --output=avail "$dir" | tail -1 | tr -d ' ')
+            if (( available < 18 * 1024 * 1024 * 1024 )); then
+              echo "::error::Insufficient disk space for fixture restore in $dir: $available bytes"
+              exit 1
+            fi
+          done
+      - name: Restore exact prepared private fixture
+        uses: actions/cache/restore@v4
+        with:
+          path: fixture
+          key: cod4-tu4-prepared-v1
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Record disk usage after fixture restore
+        if: always()
+        run: df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | tee evidence-linux/disk-after-restore.txt
+      - name: Prepare pinned native emulator, title update and offline profile
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/xenia-linux-guest"
+          mkdir -p "$root/content/0000000000000000/415607E6/000B0000"
+          archive="$root/xenia_canary_linux.AppImage"
+          curl --fail --location --retry 3 'https://github.com/xenia-canary/xenia-canary/releases/download/9f27f98/xenia_canary_linux.AppImage' -o "$archive"
+          echo "6fe3eec2fec791de14db7889a49774b641f9ccf4979bb33b188613fcbaba8fdf  $archive" | sha256sum -c -
+          chmod +x "$archive"
+          (cd "$root" && "$archive" --appimage-extract > /dev/null)
+          test -x "$root/squashfs-root/AppRun"
+          tu="fixture/tu/TU_10LC1V6_0000004000000.0000000000101"
+          cp "$tu" "$root/content/0000000000000000/415607E6/000B0000/"
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/xenia-canary/xenia-canary/9f27f98/src/xenia/kernel/xboxkrnl/xboxkrnl_crypt.cc' -o "$root/xenia-account-format.cc"
+          python3 tests/visual/create_offline_profile.py --content-root "$root/content" --crypt-source "$root/xenia-account-format.cc"
+          profile="$root/content/E030000000000004/FFFE07D1/00010000/E030000000000004/Account"
+          echo "802f8c7760b862f502c1a126b8562db27c8ff0dd6ce795e8e2703439e57882d9  $profile" | sha256sum -c -
+          cat > "$root/xenia-canary.config.toml" <<'TOML'
+          [GPU]
+          gpu = "vulkan"
+          [Vulkan]
+          vulkan_device = 0
+          [APU]
+          apu = "sdl"
+          [HID]
+          hid = "keyboard"
+          keyboard_mode = 1
+          [HID.Key]
+          keybind_a = "J"
+          [General]
+          discord = false
+          allow_plugins = true
+          apply_patches = true
+          allow_game_relative_writes = true
+          [Profiles]
+          logged_profile_slot_0_xuid = "E030000000000004"
+          [Kernel]
+          apply_title_update = true
+          allow_incompatible_title_update = false
+          [Logging]
+          log_level = 2
+          flush_log = true
+          TOML
+          python3 - "$profile" "$tu" <<'PY'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          def sha(p):
+              with open(p, "rb") as f:
+                  return hashlib.file_digest(f, "sha256").hexdigest()
+          data = dict(scenario="myers4-scenario-campaign", commit=__import__("subprocess").check_output(["git","rev-parse","HEAD"],text=True).strip(),
+                      run_id=os.environ["GITHUB_RUN_ID"], fixture="cod4-tu4-prepared-v1",
+                      emulator="9f27f98", renderer="native Vulkan Mesa lavapipe",
+                      audio="SDL3 timed dummy", input_driver="keyboard",
+                      profile_name="Myers4", offline_profile_xuid="E030000000000004",
+                      profile_sha256=sha(sys.argv[1]), tu4_sha256=sha(sys.argv[2]),
+                      default_mp_sha256=sha("fixture/game/default_mp.xex"),
+                      manifest_sha256=sha("fixture/manifest.sha256"),
+                      input="launch default_mp.xex with CoD Xe r351; F12 guest screenshot",
+                      checkpoint="TU4 patch, local profile, plugin-loader success and OCR-confirmed Mods menu")
+          Path("evidence-linux/scenario.json").write_text(json.dumps(data, indent=2))
+          PY
+      - name: Restore prepared CoD Xe IW3 fastfiles
+        id: fastfiles
+        uses: actions/cache/restore@v4
+        with:
+          path: codxe-fastfiles
+          key: codxe-iw3-fastfiles-v0.1.0-required-v1
+      - name: Prepare only the two required official fastfiles (cache miss)
+        if: steps.fastfiles.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          # The official CDN did not return the expected HTTP 206 range
+          # response in run 51948488555. Fetch the versioned mod package
+          # once, extract only the required zone entries, then delete it.
+          archive="$RUNNER_TEMP/codxe-iw3-fastfiles-v0.1.0.zip"
+          trap 'rm -f "$archive"' EXIT
+          available=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -1 | tr -d ' ')
+          test "$available" -ge $((10 * 1024 * 1024 * 1024))
+          curl --fail --location --retry 3 --max-time 300 --max-filesize 8589934592 \
+            'https://downloads.codxenon.dev/codxe-iw3-fastfiles-v0.1.0.zip' -o "$archive"
+          python3 - "$archive" <<'PY'
+          import hashlib
+          import sys
+          import zipfile
+          from pathlib import Path, PurePosixPath
+
+          wanted = ("codxe_common_mp.ff", "codxe_ui_mp.ff")
+          out = Path("codxe-fastfiles")
+          out.mkdir(exist_ok=True)
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              for name in wanted:
+                  members = [member for member in archive.infolist()
+                             if PurePosixPath(member.filename).parts[-3:] == ("_codxe", "zone", name)]
+                  if len(members) != 1:
+                      raise RuntimeError(f"Expected exactly one official {name}, found {len(members)}")
+                  member = members[0]
+                  if not 0 < member.file_size <= 256 * 1024 * 1024:
+                      raise RuntimeError(f"Unexpected fastfile size: {name}")
+                  # ZipFile.open verifies CRC; use our own destination basename.
+                  with archive.open(member) as src, (out / name).open("wb") as dst:
+                      while chunk := src.read(1024 * 1024):
+                          dst.write(chunk)
+                  print(f"Prepared {name}: {member.file_size} bytes")
+          with (out / "SHA256SUMS").open("w") as manifest:
+              for name in wanted:
+                  with (out / name).open("rb") as handle:
+                      digest = hashlib.file_digest(handle, "sha256").hexdigest()
+                  manifest.write(f"{digest}  {name}\n")
+          PY
+      - name: Verify and install fastfiles into disposable game copy
+        run: |
+          set -euo pipefail
+          # Hashes obtained from official v0.1.0 in run 51950128840.
+          (cd codxe-fastfiles && sha256sum --strict -c SHA256SUMS)
+          (cd codxe-fastfiles && printf '%s\n' \
+            '8e9be35e1a16691aaf7b3aebeeb6f81de3d60deb6050ea9e096ca10181f21973  codxe_common_mp.ff' \
+            '175c1cb6f1bbf1f1dc1a7ffee0372f510a31986d9577d500e6760aaadaa61ac0  codxe_ui_mp.ff' | sha256sum --strict -c -)
+          mkdir -p fixture/game/_codxe/zone evidence-linux
+          for file in codxe_common_mp.ff codxe_ui_mp.ff; do
+            test -s "codxe-fastfiles/$file"
+            test ! -e "fixture/game/_codxe/zone/$file"
+            install -m 0644 "codxe-fastfiles/$file" "fixture/game/_codxe/zone/$file"
+          done
+          cp codxe-fastfiles/SHA256SUMS evidence-linux/codxe-fastfiles-sha256.txt
+          printf '%s\n' 'Official CoD Xe IW3 fastfiles v0.1.0; compatibility with r351 is under test' > evidence-linux/codxe-fastfiles-source.txt
+      - name: Save verified required fastfiles separately from game fixture
+        if: steps.fastfiles.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: codxe-fastfiles
+          key: codxe-iw3-fastfiles-v0.1.0-required-v1
+      - name: Install pinned CoD Xe integration dependencies and build Myers4 from this commit
+        run: bash tests/visual/install-codxe.sh
+      - name: Run Myers4 scenario campaign
+        run: xvfb-run -a -s '-screen 0 1280x900x24' bash tests/visual/xenia-myers4-scenarios.sh
+      - name: Upload private diagnostics and guest screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xenia-scenarios-${{ github.event.pull_request.head.sha || github.sha }}
+          path: evidence-linux/
+          if-no-files-found: error
+          retention-days: 14
