@@ -22,6 +22,10 @@ load()
 		println( "Myers4: only solo_role=survivor is supported" );
 	cfg.solo_role = "survivor";
 
+	// Optional fallback for consoles which cannot complete a full map transition.
+	cfg.map_rotation = "rotate";
+	if ( isDefined( values["map_rotation"] ) && values["map_rotation"] == "restart" )
+		cfg.map_rotation = "restart";
 	cfg.maps = pool( values["maps"] );
 	return cfg;
 }

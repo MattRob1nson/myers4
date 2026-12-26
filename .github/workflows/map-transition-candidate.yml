@@ -1,0 +1,50 @@
+name: Private map transition candidate
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/private-map-transition'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run automated tests
+        run: |
+          python -m pip install pytest
+          python -m pytest
+      - name: Assemble and verify candidate (no release published)
+        run: |
+          set -euo pipefail
+          python mod/build/build_mod.py --out dist --private-lobbies
+          python mod/build/build_mod.py verify dist/_codxe/mods/myers4
+          mapfile -t archives < <(find dist -maxdepth 1 -type f -name 'myers4-*.zip')
+          test "${#archives[@]}" -eq 1
+          unzip -t "${archives[0]}"
+          unzip -q "${archives[0]}" -d package-test
+          python mod/build/build_mod.py verify package-test/_codxe/mods/myers4
+          grep -qx 'allow_private_lobbies=1' package-test/_codxe/mods/myers4/config/myers4.cfg
+          grep -qx 'map_rotation=rotate' package-test/_codxe/mods/myers4/config/myers4.cfg
+          mkdir candidate
+          cp "${archives[0]}" candidate/myers4-map-transition-candidate.zip
+          (cd candidate && sha256sum myers4-map-transition-candidate.zip > SHA256SUMS.txt)
+      - name: Upload private test candidate
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: myers4-map-transition-candidate-${{ github.event.pull_request.head.sha }}
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Link candidate and indicate test status
+        run: |
+          printf '%s\n' 'Candidate package only. Hardware rotation is unverified; do not merge based on packaging success.' >> "$GITHUB_STEP_SUMMARY"
+          printf '\n[Download candidate](%s)\n' "${{ steps.upload.outputs.artifact-url }}" >> "$GITHUB_STEP_SUMMARY"

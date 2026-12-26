@@ -1,0 +1,43 @@
+{
+  "id": "lobby-preset-on-mod-selection",
+  "kind": "in-engine-menu-and-hardware-regression",
+  "fixture": "CoD4 TU4 with pinned CoD Xe and exact candidate Myers4 package; one signed-in local profile; stock lobby before mod activation",
+  "inputs": [
+    "Set a non-TDM game mode, Old School off, double health, finite stock score/time limits and a known supported starting map",
+    "Return to Mods and activate Myers4",
+    "Open System Link lobby, inspect Game Setup and verify the preset without changing anything",
+    "Select Backlot, start manually, and join with a player profile; inspect Old School weapon pickups",
+    "Repeat after re-entering the lobby; repeat on an authorised Xbox Live private match with physical consoles"
+  ],
+  "checkpoints": [
+    {
+      "id": "lobby-preset-before",
+      "expected": "Non-TDM game type, Old School off, double health and finite stock match limits before activation",
+      "screenshots": ["lobby-preset-before-*.png"]
+    },
+    {
+      "id": "lobby-preset-game-type",
+      "expected": "After activation and opening the lobby without editing rules: Team Deathmatch; starting map not changed by the mod",
+      "screenshots": ["lobby-preset-game-type-*.png"]
+    },
+    {
+      "id": "lobby-preset-rules",
+      "expected": "Game Setup shows Old School on, minuscule maximum health, stock score and time unlimited, one stock round, unlimited lives, no killcam or killstreaks, no auto-balance or friendly fire",
+      "screenshots": ["lobby-preset-rules-*.png"]
+    },
+    {
+      "id": "lobby-preset-start",
+      "expected": "Match starts only after explicit host input; Backlot loads with Old School weapon pickups and both human and hunter spawn at 1 HP (read-only engine observation)",
+      "screenshots": ["lobby-preset-start-*.png"]
+    },
+    {
+      "id": "lobby-preset-reopen",
+      "expected": "Reopening the lobby retains the preset with no manual changes",
+      "screenshots": ["lobby-preset-reopen-*.png"]
+    }
+  ],
+  "not_covered": [
+    "Xbox Live private lobby UI or stock-console compatibility by an offline Xenia run alone"
+  ],
+  "failure_evidence": ["Actual lobby and gameplay screenshots", "Observed settings before and after activation", "Engine log"]
+}

@@ -36,6 +36,25 @@ damageAllowed( phase, attackerRole, victimRole, means )
 	return means == "MOD_FALLING" || means == "MOD_TRIGGER_HURT" || means == "MOD_SUICIDE";
 }
 
+// An opposing hit may slow a living player, without forwarding any health
+// damage to the engine. Lethal melee is handled separately by damageAllowed.
+impactAllowed( phase, attackerRole, victimRole, means )
+{
+	if ( phase != "HUNT" && phase != "LAST_HUMAN" )
+		return false;
+	if ( !( attackerRole == "human" && victimRole == "hunter" ) &&
+		!( attackerRole == "hunter" && victimRole == "human" ) )
+		return false;
+	if ( damageAllowed( phase, attackerRole, victimRole, means ) )
+		return false;
+
+	return means == "MOD_RIFLE_BULLET" || means == "MOD_PISTOL_BULLET" ||
+		means == "MOD_HEAD_SHOT" || means == "MOD_GRENADE" ||
+		means == "MOD_GRENADE_SPLASH" || means == "MOD_PROJECTILE" ||
+		means == "MOD_PROJECTILE_SPLASH" || means == "MOD_EXPLOSIVE" ||
+		means == "MOD_IMPACT" || means == "MOD_MELEE";
+}
+
 // hunterState is "alive", "knifed", "left" or "lost". Returns [outcome, reason].
 evaluateRound( phase, humansAlive, hunterState, timeUp )
 {

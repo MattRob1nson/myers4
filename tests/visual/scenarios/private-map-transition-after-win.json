@@ -1,0 +1,50 @@
+{
+  "id": "private-map-transition-after-win",
+  "kind": "in-engine-gameplay-and-hardware-regression",
+  "fixture": "CoD4 TU4 with CoD Xe r351 and exact candidate Myers4 private-match package",
+  "initial_state": "Backlot TDM in an unranked private match, actual joined players, fresh candidate logs",
+  "inputs": [
+    "Finish a valid Myers4 round by legal melee or a timeout",
+    "Observe outcome and 10-second intermission",
+    "Observe map load and next round without reselecting mod",
+    "If testing optional map_rotation=restart, repeat on current map"
+  ],
+  "checkpoints": [
+    {
+      "id": "win-before-transition",
+      "expected": "Actual outcome HUD and round_end with prior match ID",
+      "screenshots": [
+        "private-transition-win.png"
+      ]
+    },
+    {
+      "id": "next-map-loading",
+      "expected": "Actual next-map loading frame with selected map",
+      "screenshots": [
+        "private-transition-loading.png"
+      ]
+    },
+    {
+      "id": "myers4-next-round",
+      "expected": "Same Myers4 boot ID, new match ID, actual mapped HUD and joined players; no return to menu",
+      "screenshots": [
+        "private-transition-next-round.png"
+      ]
+    },
+    {
+      "id": "same-map-restart",
+      "expected": "In explicit restart mode, no cross-map command, current map reload, fresh round and retained mod",
+      "screenshots": [
+        "private-restart-next-round.png"
+      ]
+    }
+  ],
+  "not_covered": [
+    "Online private match on physical hardware by offline emulator alone",
+    "Hardware success until observed on this exact candidate"
+  ],
+  "failure_evidence": [
+    "Actual guest screenshots",
+    "Host status files and engine logs"
+  ]
+}

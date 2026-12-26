@@ -1,6 +1,6 @@
 # Myers4 — Xbox Live Private Match Setup
 
-Myers4 is a Mike Myers game mode for **Call of Duty 4: Modern Warfare (Xbox 360, TU4)**, designed for invite-only Xbox Live private matches. One player is the knife-only hunter and everyone else survives. When there is only one human player, Bot Warfare provides the hunter. A Raspberry Pi agent and a Discord controller optionally add live round information, map voting and remote round restarts.
+Myers4 is a Mike Myers game mode for **Call of Duty 4: Modern Warfare (Xbox 360, TU4)**, designed for invite-only Xbox Live private matches. One player is the hunter and everyone else survives. Only legal melee kills decide player-versus-player eliminations; player-controlled roles can shoot and throw grenades for non-lethal slowing hits. When there is only one human player, Bot Warfare provides the hunter. A Raspberry Pi agent and a Discord controller optionally add live round information, map voting and remote round restarts.
 
 The host runs Myers4 through CoD Xe. Joining consoles use their ordinary copy of CoD4; the design does not require installing Myers4 on clients. Actual stock-client joining, bot behaviour and automatic map changes in private matches remain to be validated on hardware. Public and ranked matches are blocked by the mod's eligibility check.
 
@@ -120,6 +120,7 @@ CoD4/
     └── mods/
         └── myers4/
             ├── MANIFEST.sha256
+            ├── mod.cfg
             ├── config/
             │   └── myers4.cfg
             ├── maps/
@@ -149,6 +150,8 @@ hud=1
 
 Once testing is successful, restore `round_seconds=900` and `grace_seconds=30` for full-length rounds.
 
+CoD Xe executes the root `mod.cfg` when Myers4 is activated. This preset is separate from `config/myers4.cfg`, which controls the custom game and is read on map load. The shipped preset enables Old School; to intentionally disable it, also change `scr_oldschool` in `mod.cfg` and check the lobby setting before starting. Unloading Myers4 does not automatically restore the previous lobby settings; reset them before hosting a different game.
+
 The private-match setting is read each map load. Myers4 allows an online session only when the game identifies it as private and unranked. It does not change the session flags.
 
 ## 6. Host an Xbox Live private match
@@ -156,7 +159,7 @@ The private-match setting is read each map load. Myers4 allows an online session
 1. Launch the copied CoD4 game's `default_mp.xex`.
 2. Select **Mods → Myers4**. Verify Myers4 is named as the selected mod when you return to the menu.
 3. Enter the Xbox Live multiplayer menu and choose **Private Match**.
-4. Choose **Team Deathmatch**, then **Crash** for the initial map. Set the lobby to invite-only using the available privacy options.
+4. The shipped lobby preset requests **Team Deathmatch**, **Old School**, minuscule health (1 HP), unlimited stock score/time/lives, one stock round, no killcam or killstreaks, no team balancing and no friendly fire. Verify those settings in Game Setup before starting (the stock lobby may reset settings when it opens; correct any discrepancies manually until the pre-match regression is verified). Choose your starting map and set the lobby to invite-only using the available privacy options.
 5. Start the match with the host alone and verify the idle HUD. The host is a spectator and does not count as a player.
 6. Check the in-game HUD and, if available via Aurora or local FTP, open the newer of `_codxe/mods/myers4/io/status0.txt` and `status1.txt`.
 
@@ -178,8 +181,10 @@ Expected gameplay:
 
 - The host spectates and the first human plays against `[BOT] Mike Myers`.
 - With two or more humans, a human becomes the hunter and the solo bot is removed at the next round.
-- Hunters are held during the grace period. Gun damage is rejected; the hunter hunts with the knife.
-- With only one human surviving, that player may knife the hunter.
+- Hunters are held during the grace period; no player combat damage or impact slowdown is applied.
+- Player-controlled hunters and survivors keep normal stock/Old School weapons, ammunition and pickups. Opposing gunfire, explosive hits and early survivor melee do not reduce health, but refresh a brief 30% movement slowdown (750 ms). The AI hunter remains knife-only. Native hit markers and actual physical-console slowdown still require verification.
+- Both playing roles spawn with 1 HP, overriding the stock Old School health increase. The damage gate still rejects disallowed attacks; legal knife hits are lethal. Allowed environmental damage to survivors can therefore be fatal with even a small hit.
+- The hunter can eliminate survivors only with melee. With only one human surviving, that player may kill the hunter only by knife melee; bullets, explosives and grenade impacts remain non-lethal. Environmental damage to survivors retains the existing rules.
 - The round ends on the last elimination, timer expiration or applicable rule outcome.
 - Players joining mid-round spectate until the next round.
 - The next map is selected automatically, or by a Discord vote if the controller is configured.
@@ -195,7 +200,7 @@ Run these tests in order using consenting players in the private lobby. Record c
 | 1 | Standard private match without CoD Xe | Stock client joins, spawns, moves |
 | 2 | CoD Xe without a selected mod | Stock client still joins and plays |
 | 3 | Myers4, one stock client | HUD, human role and bot hunter appear |
-| 4 | Grace period, knife rules, timer | Correct timing, no prohibited damage, correct winner |
+| 4 | Grace, loaded weapons, impact slowdown, knife rules, timer | Both player roles can fire and use pickups; opposing impacts briefly slow without damage; only legal knife eliminations; correct winner |
 | 5 | Second client and mid-round joins | Human hunter, no solo bot after next round |
 | 6 | Map change and rejoin | Both clients remain connected through three map changes; reconnect works |
 | 7 | Rank, XP, unlocks and options | Compare with pre-test records; no lasting changes |
@@ -346,3 +351,4 @@ To revert, unload Myers4, restart the game, restore your original console config
 - [Licence](LICENSE)
 
 Myers4 is an independent community project. The private-match script logic has passed automated simulation tests; physical-console, stock-client, map-transition and live Discord acceptance tests are not established. Treat this guide as a staged setup and validation procedure, not a certification of production readiness.
+

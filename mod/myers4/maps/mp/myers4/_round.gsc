@@ -271,16 +271,23 @@ finish( result )
 	wait level.m4.cfg.intermission_seconds;
 	maps\mp\myers4\_bots::removeAll();
 
-	if ( outcome == "aborted" )
+	// Stock restart clears postgame state before handing off to the engine.
+	// Do the same for a full map load; game state may outlive the level.
+	game["state"] = "playing";
+
+	if ( outcome == "aborted" || level.m4.cfg.map_rotation == "restart" )
 	{
+		if ( level.m4.cfg.map_rotation == "restart" )
+			maps\mp\myers4\_host::dropVote();
 		maps\mp\myers4\_host::beginChange( getdvar( "mapname" ) );
-		game["state"] = "playing";
+		println( "Myers4: restarting current map " + getdvar( "mapname" ) );
 		map_restart( true );
 	}
 	else
 	{
 		next = maps\mp\myers4\_host::nextMap();
 		maps\mp\myers4\_host::beginChange( next );
+		println( "Myers4: changing map from " + getdvar( "mapname" ) + " to " + next );
 		exec( "map " + next );
 	}
 

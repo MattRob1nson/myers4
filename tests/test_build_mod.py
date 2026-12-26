@@ -1,6 +1,7 @@
 import hashlib
 import importlib.util
 import json
+import re
 import subprocess
 import zipfile
 from pathlib import Path
@@ -56,6 +57,7 @@ def test_folder_layout_and_manifest(built: tuple[ModuleType, Path, Path]) -> Non
     assert (folder / "scriptdata" / "botnames.txt").read_bytes() == b"[BOT] Mike Myers\n"
     assert "allow_private_lobbies=0\n" in (folder / "config" / "myers4.cfg").read_text()
     assert (folder / "description.txt").read_text() == "Myers4\n"
+    assert (folder / "mod.cfg").read_bytes() == (REPO / "mod/myers4/mod.cfg").read_bytes()
     assert len(list((folder / "scriptdata" / "waypoints").iterdir())) == 16
     assert not (folder / "maps" / "mp" / "bots" / "_menu.gsc").exists()
     lines = (folder / "MANIFEST.sha256").read_text().splitlines()
@@ -121,3 +123,50 @@ def test_private_lobby_package_has_verified_opt_in(
     with zipfile.ZipFile(archive) as handle:
         assert b"allow_private_lobbies=1\n" in handle.read("_codxe/mods/myers4/config/myers4.cfg")
     assert "allow_private_lobbies=0\n" in (REPO / "mod" / "config" / "myers4.cfg").read_text()
+
+
+def test_lobby_preset_is_shipped_and_only_sets_gameplay_dvars(
+    built: tuple[ModuleType, Path, Path],
+) -> None:
+    build, out, _ = built
+    folder = out / "_codxe" / "mods" / "myers4"
+    lines = [
+        line.split()
+        for line in (folder / "mod.cfg").read_text().splitlines()
+        if line.strip() and not line.startswith("//")
+    ]
+    # Exact allowlist: no map selection, automatic start, archived settings or session flags.
+    expected = {
+        "ui_gametype": "war",
+        "g_gametype": "war",
+        "scr_oldschool": "1",
+        "scr_player_maxhealth": "1",
+        "scr_war_scorelimit": "0",
+        "scr_war_timelimit": "0",
+        "scr_war_roundlimit": "1",
+        "scr_war_numlives": "0",
+        "scr_game_allowkillcam": "0",
+        "scr_game_hardpoints": "0",
+        "scr_teambalance": "0",
+        "scr_team_fftype": "0",
+    }
+    assert all(len(line) == 3 and line[0] == "set" for line in lines)
+    assert len(lines) == len(expected)
+    assert {line[1]: line[2] for line in lines} == expected
+
+    # Keep pre-map defaults and in-game enforcement in sync.
+    main = (REPO / "mod/myers4/maps/mp/myers4/_main.gsc").read_text()
+    rules = main.split("setRuleDvars()\n{", 1)[1].split("}", 1)[0]
+    runtime = dict(re.findall(r'setdvar\( "([^"]+)", (\d+) \);', rules))
+    assert runtime == {
+        name: value
+        for name, value in expected.items()
+        if name not in ("ui_gametype", "g_gametype", "scr_oldschool")
+    }
+    assert 'setdvar( "scr_oldschool", 1 );' in main
+    assert "oldschool=1\n" in (folder / "config/myers4.cfg").read_text()
+    assert "mod.cfg" in (folder / "MANIFEST.sha256").read_text()
+    (archive,) = out.glob("myers4-*.zip")
+    with zipfile.ZipFile(archive) as handle:
+        assert handle.read("_codxe/mods/myers4/mod.cfg") == (folder / "mod.cfg").read_bytes()
+    assert build.verify(folder) == []

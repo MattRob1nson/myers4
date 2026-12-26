@@ -11,7 +11,7 @@
 | 7 | Offline by default; explicit opt-in for engine-confirmed unranked private matches | game logic can be tested separately from joining; no public/ranked support or network restrictions bypass |
 | 8 | A hunter who dies other than by the last Human's knife voids the round | the brief gives Humans a win only for a knife or time. Falls and map hazards do not hurt the hunter, so this is rare |
 | 9 | Humans can die from falls and map hazards after grace | keeps Old School falling meaningful; counts as an elimination, not a hunter offence |
-| 10 | Pickups stay, but ammunition is removed and all non-knife damage is refused | safe even if a pickup slips through |
+| 10 | Player-controlled roles retain stock weapon ammo and pickups; opposing non-lethal combat hits refresh a 750 ms, 30% slowdown without health damage | AI remains knife-only; legal melee and existing survivor environmental damage rules are unchanged; no native damage callback for protected hits |
 | 11 | Solo is always human survivor against a bot hunter | no upstream survivor AI. `solo_role=hunter` is refused with a log line |
 | 12 | An aborted round replays the same map; its poll is cancelled | avoids changing map for a disconnect |
 | 13 | The host's fallback map is the next in pool order not played recently | deterministic and works with no network |
@@ -23,3 +23,4 @@
 | 19 | Players are identified to the controller by display name only | no Xbox account ids or addresses leave the console |
 | 20 | The real scripts are tested in a small GSC interpreter | stronger than testing a separate model, but still not a console |
 | 21 | Authored code is MIT | permissive; change it before publishing if you prefer |
+
