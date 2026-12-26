@@ -125,6 +125,148 @@ jobs:
                       checkpoint="TU4 patch, local profile, plugin-loader success and OCR-confirmed Mods menu")
           Path("evidence-linux/scenario.json").write_text(json.dumps(data, indent=2))
           PY
+      - name: Restore prepared CoD Xe IW3 fastfiles
+        id: fastfiles
+        uses: actions/cache/restore@v4
+        with:
+          path: codxe-fastfiles
+          key: codxe-iw3-fastfiles-v0.1.0-required-v1
+      - name: Prepare only the two required official fastfiles (cache miss)
+        if: steps.fastfiles.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import io
+          import re
+          import urllib.request
+          import zipfile
+          from collections import OrderedDict
+          from pathlib import Path, PurePosixPath
+
+          # Use HTTP range reads so we never download or extract the optional
+          # custom maps. The fixed official package is documented at
+          # https://codxenon.dev/guides/iw3/fastfiles/
+          url = "https://downloads.codxenon.dev/codxe-iw3-fastfiles-v0.1.0.zip"
+          wanted = ("codxe_common_mp.ff", "codxe_ui_mp.ff")
+
+          class RemoteZip(io.RawIOBase):
+              block_size = 4 * 1024 * 1024
+
+              def __init__(self):
+                  self.pos = 0
+                  self.etag = None
+                  self.total = None
+                  self.blocks = OrderedDict()
+                  self.fetch(0, 0)
+
+              def fetch(self, start, end):
+                  headers = {"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity",
+                             "User-Agent": "Myers4-private-CI/1.0"}
+                  if self.etag:
+                      headers["If-Match"] = self.etag
+                  request = urllib.request.Request(url, headers=headers)
+                  with urllib.request.urlopen(request, timeout=90) as response:
+                      match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)",
+                                           response.headers.get("Content-Range", ""))
+                      if response.status != 206 or not match:
+                          raise RuntimeError("Official ZIP server did not support bounded HTTP range reads")
+                      first, last, total = map(int, match.groups())
+                      if (first, last) != (start, end) or (self.total is not None and total != self.total):
+                          raise RuntimeError("Unexpected ZIP range or archive size changed")
+                      if self.etag and response.headers.get("ETag") != self.etag:
+                          raise RuntimeError("ZIP changed while reading")
+                      self.total = total
+                      self.etag = response.headers.get("ETag")
+                      data = response.read(end - start + 2)
+                      if len(data) != end - start + 1:
+                          raise RuntimeError("Truncated ZIP range")
+                      return data
+
+              def readable(self):
+                  return True
+
+              def seekable(self):
+                  return True
+
+              def tell(self):
+                  return self.pos
+
+              def seek(self, offset, whence=io.SEEK_SET):
+                  if whence == io.SEEK_SET:
+                      target = offset
+                  elif whence == io.SEEK_CUR:
+                      target = self.pos + offset
+                  elif whence == io.SEEK_END:
+                      target = self.total + offset
+                  else:
+                      raise ValueError("Invalid seek origin")
+                  if target < 0:
+                      raise OSError("Negative seek")
+                  self.pos = target
+                  return target
+
+              def read(self, size=-1):
+                  remaining = max(0, self.total - self.pos)
+                  size = remaining if size < 0 else min(size, remaining)
+                  if size > 256 * 1024 * 1024:
+                      raise RuntimeError("Oversized ZIP read refused")
+                  chunks = []
+                  while size:
+                      offset = self.pos // self.block_size * self.block_size
+                      if offset not in self.blocks:
+                          self.blocks[offset] = self.fetch(offset, min(offset + self.block_size, self.total) - 1)
+                          if len(self.blocks) > 4:
+                              self.blocks.popitem(last=False)
+                      self.blocks.move_to_end(offset)
+                      block = self.blocks[offset]
+                      local = self.pos - offset
+                      count = min(size, len(block) - local)
+                      chunks.append(block[local:local + count])
+                      self.pos += count
+                      size -= count
+                  return b"".join(chunks)
+
+          out = Path("codxe-fastfiles")
+          out.mkdir(exist_ok=True)
+          with RemoteZip() as source, zipfile.ZipFile(source) as archive:
+              for name in wanted:
+                  members = [member for member in archive.infolist()
+                             if PurePosixPath(member.filename).parts[-3:] == ("_codxe", "zone", name)]
+                  if len(members) != 1:
+                      raise RuntimeError(f"Expected exactly one official {name}, found {len(members)}")
+                  member = members[0]
+                  if not 0 < member.file_size <= 256 * 1024 * 1024:
+                      raise RuntimeError(f"Unexpected fastfile size: {name}")
+                  # ZipFile.open verifies CRC; use our own destination basename.
+                  with archive.open(member) as src, (out / name).open("wb") as dst:
+                      while chunk := src.read(1024 * 1024):
+                          dst.write(chunk)
+                  print(f"Prepared {name}: {member.file_size} bytes")
+          with (out / "SHA256SUMS").open("w") as manifest:
+              for name in wanted:
+                  with (out / name).open("rb") as handle:
+                      digest = hashlib.file_digest(handle, "sha256").hexdigest()
+                  manifest.write(f"{digest}  {name}\n")
+          PY
+      - name: Verify and install fastfiles into disposable game copy
+        run: |
+          set -euo pipefail
+          (cd codxe-fastfiles && sha256sum --strict -c SHA256SUMS)
+          mkdir -p fixture/game/_codxe/zone evidence-linux
+          for file in codxe_common_mp.ff codxe_ui_mp.ff; do
+            test -s "codxe-fastfiles/$file"
+            test ! -e "fixture/game/_codxe/zone/$file"
+            install -m 0644 "codxe-fastfiles/$file" "fixture/game/_codxe/zone/$file"
+          done
+          cp codxe-fastfiles/SHA256SUMS evidence-linux/codxe-fastfiles-sha256.txt
+          printf '%s\n' 'Official CoD Xe IW3 fastfiles v0.1.0; compatibility with r351 is under test' > evidence-linux/codxe-fastfiles-source.txt
+      - name: Save verified required fastfiles separately from game fixture
+        if: steps.fastfiles.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: codxe-fastfiles
+          key: codxe-iw3-fastfiles-v0.1.0-required-v1
       - name: Install pinned CoD Xe integration dependencies and build Myers4 from this commit
         run: bash tests/visual/install-codxe.sh
       - name: Run CoD Xe Mods menu integration scenario
