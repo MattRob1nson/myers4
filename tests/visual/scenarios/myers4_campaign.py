@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive the real guest via keyboard XInput. Never press A on Xbox LIVE."""
+"""Drive the real guest via SDL virtual Xbox controllers. Never press A on Xbox LIVE."""
 import hashlib
 import io
 import json
@@ -25,6 +25,7 @@ ys = (329, 366, 403, 453, 489, 525)
 def record(**data):
     with journal.open("a") as f:
         f.write(json.dumps(data, sort_keys=True) + "\n")
+    print(json.dumps(data, sort_keys=True), flush=True)
 
 def pad_request(slot, action, **values):
     os.kill(pid, 0)
@@ -165,7 +166,7 @@ def select_main(label, prefix, initial=None):
             require(True, "Main menu layout and unique green A marker verified")
             require(True, "Highlighted target row OCR matches " + label)
             require(label != "Xbox LIVE", "Never activate Xbox LIVE")
-            key("j", .95)
+            key("j", 1.5)
             return
         stalled = stalled + 1 if previous == selected else 0
         previous = selected
@@ -181,41 +182,57 @@ def select_main(label, prefix, initial=None):
         key(("s" if down else "w") if stalled % 2 else ("n" if down else "h"), duration)
     raise RuntimeError("Failed to select " + label)
 
-def wait_frame(prefix, predicate, seconds=90, image_predicate=None, retry_selected=None):
+def main_selected(path, label):
+    # A retry is safe only on the original full menu and exact selected row.
+    text = ocr(path, (.16,.42,.35,.77))
+    stock = ("xbox live", "split screen", "system link", "options", "single player")
+    if sum(row in text for row in stock) < 3:
+        return False
+    selected = highlight(path)
+    return selected >= 0 and rows[selected] == label and label != "Xbox LIVE" and selected_label(path, selected) == label.lower()
+
+def mods_list(path):
+    return (green_pixels(path, (553,131,580,160)) >= 75
+            and any(row_ocr(path, (220,55,325,104), t) == "mods" for t in (100,145,165))
+            and any(row_ocr(path, (456,126,548,170), t) == "myers4" for t in (145,100,165)))
+
+def wait_frame(prefix, predicate, seconds=90, image_predicate=None, retry_selected=None, retry_if=None):
     end = time.monotonic() + seconds
     attempt = 0
+    retries = 0
+    last_retry = 0.0
     while time.monotonic() < end:
         path = shot(f"{prefix}-{attempt:02}")
         text = ocr(path)
         if (image_predicate(path) if image_predicate is not None else predicate(text)):
             record(assertion=prefix, passed=True, screenshot=path.name)
             return path
-        if retry_selected and attempt in (1, 4, 7):
-            selected = highlight(path)
-            if selected >= 0 and rows[selected] == retry_selected and selected_label(path, selected) == retry_selected.lower():
-                record(retry_confirm=retry_selected, screenshot=path.name)
-                key("j", 1.0)
+        if retries < 6 and time.monotonic() - last_retry >= 5:
+            safe = retry_if(path) if retry_if else (retry_selected and main_selected(path, retry_selected))
+            if safe:
+                duration = min(2.0, 1.1 + .2*retries)
+                record(retry_confirm=retry_selected or prefix, screenshot=path.name, duration=duration)
+                key("j", duration)
+                retries += 1
+                last_retry = time.monotonic()
         attempt += 1
         time.sleep(2)
     require(False, prefix + " not observed")
 
 try:
     select_main("Mods", "03-mods-navigation", evidence / "02-codxe-mods-menu.png")
-    wait_frame("03-myers4-listed", None, image_predicate=lambda p:
-               row_ocr(p, (220,55,325,104), 100) == "mods"
-               and row_ocr(p, (456,126,548,170), 145) == "myers4"
-               and green_pixels(p, (553,131,580,160)) >= 75)
+    wait_frame("03-myers4-listed", None, 150, image_predicate=mods_list, retry_selected="Mods")
     # Source r351 selects index 0; actual selected label and A marker verified.
-    key("j")
+    key("j", 1.5)
     def active(p):
         log = (root / "xenia.log").read_text(errors="replace")
         return (row_ocr(p, (4,17,135,38), 100) == "mod myers4"
                 and "[codxe][IW3][ModList] Activating mods/myers4" in log
                 and "[codxe][IW3][FastFiles] Mod zone reload complete" in log)
-    selected_frame = wait_frame("04-myers4-selected", None, 150, image_predicate=active)
+    selected_frame = wait_frame("04-myers4-selected", None, 150, image_predicate=active, retry_if=mods_list)
     require("Patcher: Applying patch for: Call of Duty 4: Modern Warfare(415607E6) - Enable COD4 Systemlink" in (root / "xenia.log").read_text(errors="replace"), "Pinned offline System Link patch applied")
     select_main("System Link", "05-system-link-navigation", selected_frame)
-    wait_frame("05-system-link-lobby", lambda t: "system link" in t and ("create game" in t or "join game" in t or "host game" in t), retry_selected="System Link")
+    wait_frame("05-system-link-lobby", lambda t: "system link" in t and ("create game" in t or "join game" in t or "host game" in t), seconds=150, retry_selected="System Link")
     require(False, "Local lobby reached; further lobby and gameplay checkpoints still require implementation from actual guest evidence")
 except Exception as error:
     record(error=str(error))
