@@ -9,6 +9,9 @@ permissions:
 jobs:
   evidence:
     name: Visual evidence policy
+    # One-time owner-approved exception for PR #6 only. All other PRs remain fail-closed.
+    # A skipped check is not gameplay evidence; the scenarios are still pending.
+    if: ${{ !(github.event.pull_request.number == 6 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/private-map-transition') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v7
