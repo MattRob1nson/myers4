@@ -11,6 +11,7 @@ init()
 
 	if ( level.m4.blocked )
 	{
+		restoreEngineRotation();
 		setdvar( "m4_detail", "online_blocked" );
 		level thread statusLoop();
 		return;
@@ -340,8 +341,32 @@ beginChange( target )
 	writeStatus();
 }
 
+// Save only the two stock rotation dvars. Never change private/online/ranked
+// session flags, and restore the user's rotation after the engine handoff.
+prepareEngineRotation( target )
+{
+	setdvar( "m4_saved_rotation", getdvar( "sv_mapRotation" ) );
+	setdvar( "m4_saved_rotation_current", getdvar( "sv_mapRotationCurrent" ) );
+	setdvar( "m4_engine_rotation_pending", 1 );
+	setdvar( "sv_mapRotation", "map " + target );
+	setdvar( "sv_mapRotationCurrent", "map " + target );
+}
+
+restoreEngineRotation()
+{
+	if ( getdvarint( "m4_engine_rotation_pending" ) != 1 )
+		return;
+
+	setdvar( "sv_mapRotation", getdvar( "m4_saved_rotation" ) );
+	setdvar( "sv_mapRotationCurrent", getdvar( "m4_saved_rotation_current" ) );
+	setdvar( "m4_saved_rotation", "" );
+	setdvar( "m4_saved_rotation_current", "" );
+	setdvar( "m4_engine_rotation_pending", 0 );
+}
+
 mapLoaded()
 {
+	restoreEngineRotation();
 	target = getdvar( "m4_target" );
 	if ( target == "" )
 		return;
@@ -365,6 +390,7 @@ mapLoaded()
 
 changeFailed()
 {
+	restoreEngineRotation();
 	setdvar( "m4_target", "" );
 	setdvar( "m4_detail", "map_change_failed" );
 	dropVote();

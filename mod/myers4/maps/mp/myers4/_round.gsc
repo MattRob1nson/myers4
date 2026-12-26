@@ -275,6 +275,7 @@ finish( result )
 	// Do the same for a full map load; game state may outlive the level.
 	game["state"] = "playing";
 
+	engineRotation = false;
 	if ( outcome == "aborted" || level.m4.cfg.map_rotation == "restart" )
 	{
 		if ( level.m4.cfg.map_rotation == "restart" )
@@ -288,13 +289,28 @@ finish( result )
 		next = maps\mp\myers4\_host::nextMap();
 		maps\mp\myers4\_host::beginChange( next );
 		println( "Myers4: changing map from " + getdvar( "mapname" ) + " to " + next );
-		exec( "map " + next );
+		// A physical private match has been observed to disconnect on the
+		// raw map command. Try the native server rotation handoff instead.
+		// "engine" also allows an offline guest to exercise this same path.
+		engineRotation = level.m4.cfg.map_rotation == "engine" ||
+			( getdvarint( "onlinegame" ) == 1 && getdvarint( "xblive_privatematch" ) == 1 );
+		if ( engineRotation )
+		{
+			maps\mp\myers4\_host::prepareEngineRotation( next );
+			println( "Myers4: native map_rotate requested for " + next );
+			exec( "map_rotate" );
+		}
+		else
+			exec( "map " + next );
 	}
 
 	// A successful change unloads this thread long before the wait ends.
 	wait 20;
 	maps\mp\myers4\_host::changeFailed();
 	game["state"] = "playing";
-	map_restart( false );
+	if ( engineRotation )
+		map_restart( true );
+	else
+		map_restart( false );
 	level waittill( "m4_never" );
 }

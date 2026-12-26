@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   package:
-    if: github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/private-map-transition'
+    if: github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/private-native-rotation'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

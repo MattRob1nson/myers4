@@ -26,6 +26,8 @@ load()
 	cfg.map_rotation = "rotate";
 	if ( isDefined( values["map_rotation"] ) && values["map_rotation"] == "restart" )
 		cfg.map_rotation = "restart";
+	else if ( isDefined( values["map_rotation"] ) && values["map_rotation"] == "engine" )
+		cfg.map_rotation = "engine";
 	cfg.maps = pool( values["maps"] );
 	return cfg;
 }
