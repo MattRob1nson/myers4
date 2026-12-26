@@ -101,6 +101,21 @@ if [[ "$route" == system-link ]]; then
     test -z "$(sudo ip -n "$ns" route show default)"
   done
   sudo ip netns exec myers4-lan-host ping -c 2 -W 2 10.77.0.2 > "$evidence/isolated-lan-ping.txt"
+  # Run 52010655024: the Netplay startup warns that privileged ports
+  # may fail, then NetDll_bind raises WSAEACCES (10013) and the guest
+  # relaunches default_mp.xex. Allow local bindings ONLY in our isolated
+  # namespaces, with no external routes; never relax the runner itself.
+  host_port_start=$(sysctl -n net.ipv4.ip_unprivileged_port_start)
+  for ns in myers4-lan-host myers4-lan-peer; do
+    sudo ip netns exec "$ns" sysctl -qw net.ipv4.ip_unprivileged_port_start=0
+    test "$(sudo ip netns exec "$ns" sysctl -n net.ipv4.ip_unprivileged_port_start)" = 0
+    sudo ip netns exec "$ns" runuser -u "$(id -un)" -- python3 -c \
+      'import os, socket; assert os.geteuid() != 0; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("0.0.0.0", 100)); print("unprivileged UDP bind succeeded", s.getsockname()); s.close()' \
+      | tee -a "$evidence/isolated-lan-bind.txt"
+    test -z "$(sudo ip -n "$ns" route show default)"
+  done
+  test "$(sysctl -n net.ipv4.ip_unprivileged_port_start)" = "$host_port_start"
+  printf 'Host unprivileged port threshold unchanged: %s\n' "$host_port_start" >> "$evidence/isolated-lan-bind.txt"
   netplay="$GITHUB_WORKSPACE/netplay-cache/xenia_canary_netplay"
   echo "$(cat "$GITHUB_WORKSPACE/netplay-cache/binary.sha256")  $netplay" | sha256sum -c -
   sdl=$(find "$APPDIR" -name libSDL3.so.0 | head -1)
