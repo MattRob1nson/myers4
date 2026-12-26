@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Real guest-frame evidence from native Linux Xenia. No desktop screenshots.
+set -euo pipefail
+root="$RUNNER_TEMP/xenia-linux-guest"
+evidence="$GITHUB_WORKSPACE/evidence-linux"
+game="$GITHUB_WORKSPACE/fixture/game/default_mp.xex"
+log="$root/xenia.log"
+commit=$(git rev-parse HEAD)
+mkdir -p "$evidence"
+status=failed
+reason='No confirmed CoD Xe plugin plus Mods menu'
+patch=false
+profile=false
+gpu=false
+plugin=false
+menu=false
+capture=''
+pid=''
+start=$SECONDS
+finish() {
+  if [[ -n "$pid" ]]; then
+    kill "$pid" 2>/dev/null || true
+    sleep 1
+    kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  if [[ -f "$log" ]]; then
+    head -n 4000 "$log" > "$evidence/xenia-startup.log" || true
+    tail -n 3000 "$log" > "$evidence/xenia-tail.log" || true
+    grep -iE 'Plugin Loader:|XEX patch applied|Module Hash:|codxe|fatal|fastfile' "$log" | head -n 1000 > "$evidence/integration-log.txt" || true
+  fi
+  python3 - "$evidence/result.json" "$status" "$reason" "$patch" "$profile" "$gpu" "$plugin" "$menu" "$capture" "$commit" "$((SECONDS-start))" <<'PY'
+import json, sys
+path, status, reason, patch, profile, gpu, plugin, menu, screenshot, commit, seconds = sys.argv[1:]
+with open(path, "w") as f:
+    json.dump(dict(scenario="02-codxe-mods-menu", commit=commit, status=status, reason=reason,
+                   title_update_logged=patch=="true", local_profile_logged=profile=="true",
+                   software_adapter_logged=gpu=="true", plugin_loaded=plugin=="true",
+                   mods_menu_visible=menu=="true", screenshot=screenshot or None,
+                   duration_seconds=int(seconds), gameplay_tested=False), f, indent=2)
+PY
+  printf '### CoD Xe r351 Mods menu: %s\n%s\n\nPlugin loaded: %s; Mods menu: %s.\n\nMyers4 selection and gameplay are not yet tested.\n' "$status" "$reason" "$plugin" "$menu" >> "$GITHUB_STEP_SUMMARY"
+}
+trap finish EXIT
+export APPDIR="$root/squashfs-root" GDK_BACKEND=x11
+export XDG_RUNTIME_DIR="$root/runtime"
+mkdir -m 700 "$XDG_RUNTIME_DIR"
+export SDL_AUDIO_DRIVER=dummy SDL_AUDIO_DUMMY_TIMESCALE=1.0 LIBGL_ALWAYS_SOFTWARE=1
+mapfile -t icds < <(find /usr/share/vulkan/icd.d -maxdepth 1 -type f -name 'lvp_icd*.json' | sort)
+if (( ${#icds[@]} != 1 )); then reason='Exactly one Mesa lavapipe ICD required'; exit 1; fi
+export VK_DRIVER_FILES="${icds[0]}" VK_ICD_FILENAMES="${icds[0]}"
+vulkaninfo --summary > "$evidence/vulkaninfo.txt" 2>&1
+if ! grep -qiE 'llvmpipe|lavapipe' "$evidence/vulkaninfo.txt"; then reason='Software Vulkan device not verified'; exit 1; fi
+cd "$root"
+"$APPDIR/AppRun" "$game" --storage_root="$root" --gpu=vulkan --vulkan_device=0 --apu=sdl --hid=keyboard --keyboard_mode=1 --allow_plugins=true --apply_patches=true --apply_title_update=true --allow_incompatible_title_update=false --flush_log=true --log_level=2 --log_file="$log" > "$evidence/console.log" 2>&1 &
+pid=$!
+printf 'elapsed,pid,window,patch,profile,gpu,plugin,menu\n' > "$evidence/process.csv"
+last_capture=-30
+last_png=''
+matches=0
+while (( SECONDS-start < 360 )); do
+  sleep 4
+  if [[ -f "$log" ]]; then
+    if grep -m1 -q 'XEX patch applied successfully.*new version: 0[.]0[.]4[.]1' "$log"; then patch=true; fi
+    if grep -m1 -q 'Loaded Myers4 [(]GUID: E030000000000004[)] to slot 0' "$log"; then profile=true; fi
+    if grep -m1 -iqE "Vulkan device '[^']*(llvmpipe|lavapipe)[^']*': API" "$log"; then gpu=true; fi
+    if grep -m1 -Fq 'Plugin Loader: CoD Xe r351 Plugin successfully loaded!' "$log"; then plugin=true; fi
+    if grep -m1 -qiE 'Skipping incompatible title update|Failed to apply title update|XEX patch application failed|SDL_InitSubSystem[(]SDL_INIT_AUDIO[)] failed|SDL_OpenAudioDeviceStream[(][)] failed' "$log"; then reason='Emulator reported title update or audio initialization failure'; exit 1; fi
+  fi
+  if ! kill -0 "$pid" 2>/dev/null; then reason='Native Xenia exited before integration checkpoint'; exit 1; fi
+  window=$(xdotool search --onlyvisible --name 'Call of Duty 4' 2>/dev/null | head -n 1 || true)
+  printf '%s,%s,%s,%s,%s,%s,%s,%s\n' "$((SECONDS-start))" "$pid" "$window" "$patch" "$profile" "$gpu" "$plugin" "$menu" >> "$evidence/process.csv"
+  if [[ -n "$window" ]] && (( SECONDS-last_capture >= 12 )); then
+    last_capture=$SECONDS
+    xdotool getwindowname "$window" >> "$evidence/windows.txt" || true
+    timeout 3 xdotool windowfocus "$window" || true
+    xdotool key --clearmodifiers F12 || true
+  fi
+  png=$(find "$root/screenshots" -type f -name '*.png' -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -1 | cut -d' ' -f2- || true)
+  if [[ -n "$png" && "$png" != "$last_png" ]]; then
+    cp "$png" "$evidence/last-captured-guest-frame.png"
+    last_png="$png"
+    # OCR asserts the actual rendered menu, not just a non-black frame.
+    if /usr/bin/python3 "$GITHUB_WORKSPACE/tests/visual/assert_mods_menu.py" "$png" "$evidence/ocr.txt"; then
+      if [[ "$patch" == true && "$profile" == true && "$gpu" == true && "$plugin" == true ]]; then
+        matches=$((matches+1))
+        if [[ "$matches" -eq 1 ]]; then cp "$png" "$evidence/02-codxe-mods-menu-first.png"; fi
+        if [[ "$matches" -ge 2 ]]; then
+          cp "$png" "$evidence/02-codxe-mods-menu.png"
+          capture=02-codxe-mods-menu.png
+          menu=true
+          status=passed
+          reason='Pinned plugin loaded, and two distinct guest captures show the Mods menu and a stock menu label'
+          exit 0
+        fi
+      fi
+    else
+      matches=0
+    fi
+  fi
+done
+if [[ "$plugin" != true ]]; then
+  reason='CoD Xe plugin loader success was not observed'
+else
+  reason='CoD Xe plugin loaded, but Mods menu was not verified on two guest frames'
+fi
+exit 1
