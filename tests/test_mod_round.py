@@ -324,3 +324,64 @@ def test_stuck_hunter_bot_is_moved_away_from_humans() -> None:
     bot = world.bots()[0]
     world.run(40)
     assert tuple(bot.origin) == (5000, 0, 0)
+
+
+def test_private_match_clears_postgame_before_next_map(monkeypatch) -> None:
+    world = World(
+        dvars={"onlinegame": "1", "xblive_privatematch": "1"},
+        allow_private_lobbies=1,
+        mapname="mp_backlot",
+        maps="mp_backlot,mp_crash",
+    )
+    world.hunt("Alice", "Bob")
+    observed = []
+    original_exec = world.engine.exec
+
+    def observe(command: str) -> None:
+        observed.append((command, world.engine.vm.game["state"]))
+        original_exec(command)
+
+    monkeypatch.setattr(world.engine, "exec", observe)
+    world.knife(world.humans()[0], world.hunter())
+    world.until(lambda: len(world.engine.levels_loaded) == 2)
+    assert observed == [("map mp_crash", "playing")]
+    assert world.engine.levels_loaded == ["mp_backlot", "mp_crash"]
+    world.wait_phase("GRACE")
+    assert world.status()["map"] == "mp_crash"
+
+
+def test_private_match_can_restart_same_map_without_map_command() -> None:
+    world = World(
+        dvars={"onlinegame": "1", "xblive_privatematch": "1"},
+        allow_private_lobbies=1,
+        mapname="mp_backlot",
+        map_rotation="restart",
+    )
+    world.hunt("Alice", "Bob")
+    before = world.status()["boot"]
+    world.command("set_next_map", map_id="mp_crash")
+    assert world.ack("c_1") == ("rejected", "rotation_disabled")
+    world.knife(world.humans()[0], world.hunter())
+    world.until(lambda: len(world.engine.levels_loaded) == 2)
+    assert world.engine.levels_loaded == ["mp_backlot", "mp_backlot"]
+    assert world.engine.console == []
+    assert ("map_restart", (1,)) in world.engine.calls
+    world.wait_phase("GRACE")
+    assert world.status()["boot"] == before
+    assert world.status()["map"] == "mp_backlot"
+    assert world.status()["next"] == "-"
+
+
+def test_private_solo_restart_creates_one_fresh_bot() -> None:
+    world = World(
+        dvars={"onlinegame": "1", "xblive_privatematch": "1"},
+        allow_private_lobbies=1,
+        map_rotation="restart",
+    )
+    world.hunt("Alice")
+    old = world.bots()[0]
+    world.knife(old, world.player("Alice"))
+    world.until(lambda: len(world.engine.levels_loaded) == 2)
+    world.wait_phase("GRACE")
+    assert len(world.bots()) == 1 and world.bots()[0] is not old
+    assert world.engine.console == []

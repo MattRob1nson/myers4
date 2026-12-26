@@ -260,6 +260,12 @@ pollCommand()
 
 setNextMap( id, map )
 {
+	if ( level.m4.cfg.map_rotation == "restart" )
+	{
+		addAck( id, "rejected", "rotation_disabled" );
+		return;
+	}
+
 	if ( !isDefined( map ) || !maps\mp\myers4\_rules::inList( level.m4.cfg.maps, map ) )
 	{
 		addAck( id, "rejected", "bad_map" );

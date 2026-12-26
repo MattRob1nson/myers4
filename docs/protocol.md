@@ -117,6 +117,7 @@ Mod decisions:
 | map not in the mod's own pool | `rejected`, `bad_map` |
 | type unknown | `rejected`, `bad_type` |
 | `set_next_map` after the map change has begun | `rejected`, `too_late` |
+| `set_next_map` when `map_rotation=restart` | `rejected`, `rotation_disabled` |
 | `set_next_map` otherwise | `accepted` now; `applied` when that map has loaded; `rejected`, `map_change_failed` if a different map loaded |
 | a second `set_next_map` for the same match | the first is `rejected`, `superseded` |
 | the round is aborted after a map was accepted | `rejected`, `map_change_failed` |
