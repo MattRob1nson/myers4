@@ -7,7 +7,7 @@ Real native Xenia Canary 9f27f98, CoD Xe r351, official pinned IW3 fastfiles, pr
 | 03 | Mods list | Myers4 entry shown |
 | 04 | Select mod | Active Myers4 indication |
 | 05 | Local System Link lobby | Local lobby visible, no LIVE activation |
-| 06 | Crash TDM host idle | HUD + two complete IDLE telemetry records, no bot, host spectator |
+| 06 | Backlot TDM host idle | HUD + two complete IDLE telemetry records, no bot, host spectator |
 | 07 | Solo survivor joins | HUD + role, exactly one bot hunter |
 | 08 | Grace/protected hunter | HUD countdown, unchanged health, bot stationary |
 | 09 | Chase/knife/mantle | Actual bot movement, obstacles, melee and no firing |

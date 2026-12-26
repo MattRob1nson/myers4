@@ -5,6 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: xenia-scenarios-${{ github.ref }}
   cancel-in-progress: false
@@ -16,7 +17,7 @@ jobs:
       matrix:
         include:
           - route: system-link
-            name: Myers4 in-engine scenario campaign
+            name: Myers4 Netplay isolated LAN host campaign
             artifact_suffix: ""
           - route: split-screen
             name: Myers4 local split-screen player campaign
@@ -215,12 +216,43 @@ jobs:
           key: codxe-iw3-fastfiles-v0.1.0-required-v1
       - name: Install pinned CoD Xe integration dependencies and build Myers4 from this commit
         run: bash tests/visual/install-codxe.sh
+      - name: Restore pinned LAN-capable native Xenia Netplay
+        if: matrix.route == 'system-link'
+        uses: actions/cache/restore@v4
+        id: netplay
+        with:
+          path: netplay-cache
+          key: xenia-netplay-linux-29a0f109b3f60900-v1
+      - name: Acquire and verify LAN-capable emulator and provenance
+        if: matrix.route == 'system-link'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYERS4_NETPLAY_ACQUIRE_ONLY: "1"
+        run: |
+          bash tests/visual/prepare-netplay.sh
+          cp netplay-evidence/* evidence-linux/
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("evidence-linux/scenario.json")
+          data=json.loads(p.read_text())
+          data["emulator"]="AdrianCassar/xenia-canary@29a0f109b3f60900c6f557774c86d67a2a6596d0"
+          data["emulator_binary_sha256"]=Path("netplay-cache/binary.sha256").read_text().strip()
+          data["network_mode"]="LAN (1), isolated network namespaces, no default route, loopback API"
+          p.write_text(json.dumps(data,indent=2))
+          PY
+      - name: Save verified native Netplay emulator
+        if: matrix.route == 'system-link' && steps.netplay.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: netplay-cache
+          key: xenia-netplay-linux-29a0f109b3f60900-v1
       - name: Install pinned upstream offline System Link host patch only
         run: bash tests/visual/install-systemlink.sh
       - name: Prepare normal Linux virtual controller input
         run: |
           set -euo pipefail
-          sudo apt-get install -y python3-evdev
+          sudo apt-get install -y python3-evdev iproute2 iputils-ping
           if [[ ! -c /dev/uinput ]]; then sudo modprobe uinput; fi
           test -c /dev/uinput
           sudo chmod a+rw /dev/uinput

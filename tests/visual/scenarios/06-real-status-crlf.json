@@ -10,7 +10,7 @@
   "runner": "ubuntu-24.04",
   "renderer": "native Vulkan Mesa lavapipe",
   "initial_state": "Clean prepared private TU4 fixture; exact candidate package; offline Myers4 profile; no status files",
-  "map": "Stock map selected by guest System Link setup (Backlot observed in 51985399536); Crash-specific gameplay remains separate",
+  "map": "Stock map selected by guest System Link setup (Backlot observed in 51985399536); Backlot-specific gameplay remains separate",
   "inputs": [
     "Activate Myers4 through Mods",
     "System Link > Create Game > Start Match with Team Deathmatch",
@@ -22,7 +22,7 @@
       "id": "06-real-status-crlf",
       "expected": "At least two distinct genuine CRLF status records accepted by production parser, matching slot parity and boot ID; actual guest frame and raw files linked in campaign.jsonl",
       "screenshots": [
-        "06-crash-idle-hud-*.png"
+        "06-backlot-idle-hud-*.png"
       ]
     }
   ],

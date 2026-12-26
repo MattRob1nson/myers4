@@ -321,8 +321,8 @@ try:
     lobby = wait_frame("06-created-local-lobby", None, image_predicate=host_setup,
                        seconds=150, retry_if=lambda p: popup_selection(p) == "create game")
     # The actual create screen defaults to a selected Start Match and TDM.
-    # Map identity is NOT inferred from its preview: require mp_crash from the
-    # running production script, otherwise fail and inspect the map selector.
+    # Backlot was the actual stock TDM default on the pristine fixture.
+    # Verify its identity in real guest status, never infer from a preview.
     require(start_match_selected(lobby), "Actual local host screen highlights Start Match with Team Deathmatch")
     wait_frame("06-start-match-stable", None, 60, image_predicate=start_match_selected)
     from guest_telemetry import GuestTelemetry
@@ -349,12 +349,12 @@ try:
         if "active network connection" in text and ("systemlink matches" in text or "system link matches" in text):
             record(assertion="System Link network available", passed=False, screenshot=path.name)
             raise RuntimeError("Pinned Xenia guest explicitly requires an active network connection for System Link; local split-screen route is independent")
-        if not state or not idle(state) or not telemetry.event("host_ready", None):
+        if not state or not idle(state,"mp_backlot") or not telemetry.event("host_ready", None):
             return False
         return "myers4" in text and "waiting for players" in text
-    wait_frame("06-crash-idle-hud", None, seconds=240, image_predicate=idle_hud, retry_if=start_match_selected)
-    telemetry.wait(idle, "Second distinct genuine healthy Crash IDLE status", seconds=90)
-    require(True, "Actual Crash TDM map loaded; idle state, no eligible players or bots, and Myers4 HUD verified")
+    wait_frame("06-backlot-idle-hud", None, seconds=240, image_predicate=idle_hud, retry_if=start_match_selected)
+    telemetry.wait(lambda state: idle(state,"mp_backlot"), "Second distinct genuine healthy Backlot IDLE status", seconds=90)
+    require(True, "Actual Backlot TDM map loaded; idle state, no eligible players or bots, and Myers4 HUD verified")
     require(False, "Real host IDLE reached; multiplayer player scenarios remain required")
 except Exception as error:
     record(error=str(error))

@@ -60,6 +60,7 @@ echo "$(cat "$root/binary.sha256")  $binary" | sha256sum -c -
 test -s "$root/LICENSE"
 cp "$root/source.txt" "$root/source-commit.txt" "$root/binary.sha256" "$evidence/"
 file "$binary" | tee "$evidence/binary-format.txt"
+if [[ "${MYERS4_NETPLAY_ACQUIRE_ONLY:-0}" == 1 ]]; then exit 0; fi
 # The current already-pinned AppImage supplies SDL3's dynamic runtime.
 appimage="$RUNNER_TEMP/xenia-runtime.AppImage"
 curl -fsSL --retry 3 'https://github.com/xenia-canary/xenia-canary/releases/download/9f27f98/xenia_canary_linux.AppImage' -o "$appimage"
@@ -87,7 +88,16 @@ set -euo pipefail
 binary=$1; evidence=$2; storage=$3
 "$binary" --network_mode=0 --api_address=127.0.0.1:9/ --storage_root="$storage" --log_file="$evidence/netplay.log" > "$evidence/console.txt" 2>&1 &
 pid=$!
-trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+cleanup_emulator() {
+  kill "$pid" 2>/dev/null || true
+  for i in $(seq 1 10); do
+    if ! kill -0 "$pid" 2>/dev/null; then break; fi
+    sleep .2
+  done
+  kill -KILL "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
+trap cleanup_emulator EXIT
 for i in $(seq 1 30); do
   kill -0 "$pid"
   window=$(xdotool search --onlyvisible --name 'Xenia' 2>/dev/null | head -1 || true)

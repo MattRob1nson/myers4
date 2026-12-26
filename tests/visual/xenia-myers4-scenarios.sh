@@ -16,15 +16,23 @@ plugin=false
 menu=false
 capture=''
 pid=''
+wrapper_pid=''
 pad_pid=''
+route="${MYERS4_CAMPAIGN_ROUTE:-system-link}"
 start=$SECONDS
 finish() {
+  if [[ "$route" == system-link ]]; then
+    sudo ip netns pids myers4-lan-host 2>/dev/null | xargs -r sudo kill 2>/dev/null || true
+    sudo ip netns del myers4-lan-host 2>/dev/null || true
+    sudo ip netns del myers4-lan-peer 2>/dev/null || true
+  fi
   if [[ -n "$pid" ]]; then
     kill "$pid" 2>/dev/null || true
     sleep 1
     kill -KILL "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   fi
+  if [[ -n "$wrapper_pid" ]]; then wait "$wrapper_pid" 2>/dev/null || true; fi
   if [[ -n "$pad_pid" ]]; then
     kill "$pad_pid" 2>/dev/null || true
     wait "$pad_pid" 2>/dev/null || true
@@ -68,8 +76,52 @@ for i in $(seq 1 60); do
   sleep .2
 done
 if [[ ! -S "$root/pads.sock" ]]; then reason='Virtual controller broker not ready'; exit 1; fi
-"$APPDIR/AppRun" "$game" --storage_root="$root" --gpu=vulkan --vulkan_device=0 --apu=sdl --hid=sdl --keyboard_mode=0 --allow_plugins=true --apply_patches=true --apply_title_update=true --allow_incompatible_title_update=false --flush_log=true --log_level=2 --log_file="$log" > "$evidence/console.log" 2>&1 &
-pid=$!
+if [[ "$route" == system-link ]]; then
+  # No external network or Xbox LIVE: namespace contains only the private
+  # point-to-point link, with no default route and a loopback API endpoint.
+  sudo ip netns add myers4-lan-host
+  sudo ip netns add myers4-lan-peer
+  sudo ip link add m4h type veth peer name m4p
+  sudo ip link set m4h netns myers4-lan-host
+  sudo ip link set m4p netns myers4-lan-peer
+  sudo ip -n myers4-lan-host addr add 10.77.0.1/24 dev m4h
+  sudo ip -n myers4-lan-peer addr add 10.77.0.2/24 dev m4p
+  for pair in 'myers4-lan-host m4h' 'myers4-lan-peer m4p'; do
+    read -r ns dev <<< "$pair"
+    sudo ip -n "$ns" link set lo up
+    sudo ip -n "$ns" link set "$dev" up
+    sudo ip -n "$ns" route | tee -a "$evidence/isolated-routes.txt"
+    test -z "$(sudo ip -n "$ns" route show default)"
+  done
+  sudo ip netns exec myers4-lan-host ping -c 2 -W 2 10.77.0.2 > "$evidence/isolated-lan-ping.txt"
+  netplay="$GITHUB_WORKSPACE/netplay-cache/xenia_canary_netplay"
+  echo "$(cat "$GITHUB_WORKSPACE/netplay-cache/binary.sha256")  $netplay" | sha256sum -c -
+  sdl=$(find "$APPDIR" -name libSDL3.so.0 | head -1)
+  test -n "$sdl"
+  mkdir -p "$root/netplay-runtime"
+  cp -L "$sdl" "$root/netplay-runtime/libSDL3.so.0"
+  sudo ip netns exec myers4-lan-host runuser -u "$(id -un)" -- env -i \
+    HOME="$HOME" PATH="$PATH" DISPLAY="$DISPLAY" XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" \
+    XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" GDK_BACKEND=x11 \
+    SDL_AUDIO_DRIVER=dummy SDL_AUDIO_DUMMY_TIMESCALE=1.0 SDL_JOYSTICK_HIDAPI=0 SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 \
+    LIBGL_ALWAYS_SOFTWARE=1 VK_ICD_FILENAMES="$VK_ICD_FILENAMES" VK_DRIVER_FILES="$VK_DRIVER_FILES" \
+    LD_LIBRARY_PATH="$root/netplay-runtime" \
+    bash -c 'printf "%s\n" "$$" > "$1"; shift; exec "$@"' _ "$root/netplay.pid" \
+    "$netplay" "$game" --config="$root/xenia-canary.config.toml" --storage_root="$root" \
+    --network_mode=1 --bind_interface=true --api_address=127.0.0.1:9/ --xstorage_backend=false --xhttp=false \
+    --gpu=vulkan --vulkan_device=0 --apu=sdl --hid=sdl --keyboard_mode=0 --allow_plugins=true \
+    --apply_patches=true --apply_title_update=true --allow_incompatible_title_update=false --flush_log=true --log_level=2 --log_file="$log" > "$evidence/console.log" 2>&1 &
+  wrapper_pid=$!
+  for i in $(seq 1 50); do
+    [[ -s "$root/netplay.pid" ]] && break
+    sleep .2
+  done
+  if [[ ! -s "$root/netplay.pid" ]]; then reason='Netplay guest process did not start'; exit 1; fi
+  pid=$(cat "$root/netplay.pid")
+else
+  "$APPDIR/AppRun" "$game" --storage_root="$root" --gpu=vulkan --vulkan_device=0 --apu=sdl --hid=sdl --keyboard_mode=0 --allow_plugins=true --apply_patches=true --apply_title_update=true --allow_incompatible_title_update=false --flush_log=true --log_level=2 --log_file="$log" > "$evidence/console.log" 2>&1 &
+  pid=$!
+fi
 printf 'elapsed,pid,window,patch,profile,gpu,plugin,menu\n' > "$evidence/process.csv"
 last_capture=-30
 last_png=''
