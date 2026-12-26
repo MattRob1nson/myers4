@@ -11,7 +11,7 @@ permissions:
   actions: read
 concurrency:
   group: xenia-netplay-preflight-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   prepare:
     name: Pinned native netplay executable
@@ -19,7 +19,7 @@ jobs:
       github.event.repository.private &&
       ((github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/xenia-myers4-scenarios')) ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/xenia-myers4-scenarios'))
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +29,7 @@ jobs:
       - name: Install runtime dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y xvfb xauth xdotool iproute2 iputils-ping libgtk-3-0 libx11-xcb1 libvulkan1 mesa-vulkan-drivers libasound2 libpulse0 libpipewire-0.3-0 libudev1
+          sudo apt-get install -y xvfb xauth xdotool iproute2 iputils-ping libgtk-3-0t64 libx11-xcb1 libvulkan1 mesa-vulkan-drivers libasound2t64 libpulse0 libpipewire-0.3-0 libudev1
       - uses: actions/cache/restore@v4
         id: native
         with:
