@@ -49,7 +49,8 @@ def key(k, duration=None, slot=0):
     else:
         button = {"n":"DOWN","h":"UP","j":"A","b":"B","x":"START","z":"BACK"}[k]
         pad_request(slot,"press",button=button,duration=dt)
-    time.sleep(.65)
+    # Give the guest time to drain SDL and menu repeat state after key-up.
+    time.sleep(1.65)
 
 def shot(name):
     global last_request
@@ -159,6 +160,13 @@ def select_main(label, prefix, initial=None):
         if selected < 0:
             record(marker_retry=path.name)
             continue
+        stable = shot(f"{prefix}-stable-{i:02}")
+        stable_text = ocr(stable, (.16,.42,.35,.77))
+        if sum(row in stable_text for row in stock) < 3 or highlight(stable) != selected:
+            record(cursor_unstable=rows[selected], before=path.name, after=stable.name)
+            continue
+        path = stable
+        record(cursor_stable=rows[selected], screenshot=path.name)
         if selected == target:
             if selected_label(path, selected) != label.lower():
                 record(ocr_retry=label, screenshot=path.name)
@@ -211,7 +219,11 @@ def choose_create(initial):
         selected = popup_selection(path)
         record(local_popup_selection=selected, screenshot=path.name)
         if selected == "create game":
-            require(True, "System Link Create Game selected on exact verified popup")
+            stable = shot(f"06-create-stable-{attempt:02}")
+            if popup_selection(stable) != "create game":
+                record(cursor_unstable="create game", before=path.name, after=stable.name)
+                continue
+            require(True, "System Link Create Game selected on two fresh exact verified popup frames")
             key("j", 1.5)
             return
         if selected == "join game":
@@ -232,6 +244,15 @@ def wait_frame(prefix, predicate, seconds=90, image_predicate=None, retry_select
         if retries < 6 and time.monotonic() - last_retry >= 5:
             safe = retry_if(path) if retry_if else (retry_selected and main_selected(path, retry_selected))
             if safe:
+                stable = shot(f"{prefix}-retry-stable-{attempt:02}")
+                # The previous frame might have been rendered while a guest
+                # direction/confirmation was still queued. Never send A
+                # until the same specific screen and selection are stable.
+                safe = retry_if(stable) if retry_if else main_selected(stable, retry_selected)
+                if not safe:
+                    record(retry_cursor_unstable=path.name, after=stable.name)
+                    attempt += 1
+                    continue
                 duration = min(2.0, 1.1 + .2*retries)
                 record(retry_confirm=retry_selected or prefix, screenshot=path.name, duration=duration)
                 key("j", duration)
@@ -244,7 +265,8 @@ def wait_frame(prefix, predicate, seconds=90, image_predicate=None, retry_select
 try:
     select_main("Mods", "03-mods-navigation", evidence / "02-codxe-mods-menu.png")
     wait_frame("03-myers4-listed", None, 150, image_predicate=mods_list, retry_selected="Mods")
-    # Source r351 selects index 0; actual selected label and A marker verified.
+    # Require a second fresh, independently decoded list frame before A.
+    wait_frame("03-myers4-listed-stable", None, 60, image_predicate=mods_list)
     key("j", 1.5)
     def active(p):
         log = (root / "xenia.log").read_text(errors="replace")

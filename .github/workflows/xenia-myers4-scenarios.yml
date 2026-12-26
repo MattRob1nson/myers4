@@ -218,7 +218,11 @@ jobs:
           sudo udevadm control --reload-rules
       - name: Run Myers4 scenario campaign
         run: xvfb-run -a -s '-screen 0 1280x900x24' bash tests/visual/xenia-myers4-scenarios.sh
+      - name: Verify screenshot hashes and index actual checkpoint evidence
+        if: always()
+        run: python3 tests/visual/scenarios/summarize_campaign.py evidence-linux >> "$GITHUB_STEP_SUMMARY"
       - name: Upload private diagnostics and guest screenshots
+        id: upload_screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -226,6 +230,9 @@ jobs:
           path: evidence-linux/
           if-no-files-found: error
           retention-days: 14
+      - name: Link downloadable evidence in the job summary
+        if: always() && steps.upload_screenshots.outcome == 'success'
+        run: printf '\n[Download private scenario screenshots and logs](%s)\n' "${{ steps.upload_screenshots.outputs.artifact-url }}" >> "$GITHUB_STEP_SUMMARY"
   virtual-input:
     name: Hosted Linux virtual controller capability
     if: >-
