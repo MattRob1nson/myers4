@@ -4,6 +4,7 @@ Never synthesize status or change session flags. Only documented host commands
 are written, using the current guest boot and match IDs.
 """
 from dataclasses import asdict
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -21,6 +22,7 @@ class GuestTelemetry:
         self.boot = None
         self.events = {}
         self.latest = None
+        self.rejected = set()
 
     def poll(self):
         records = []
@@ -31,6 +33,16 @@ class GuestTelemetry:
                 continue
             parsed = parse_status(raw)
             if parsed is None or parsed.sequence % 2 != slot:
+                # Keep a bounded sample of real rejected records for diagnosing
+                # guest line endings, torn writes, and protocol mismatches.
+                digest = hashlib.sha256(raw).hexdigest()
+                if digest not in self.rejected and len(self.rejected) < 16:
+                    self.rejected.add(digest)
+                    (self.evidence / f"rejected-status-{slot}-{digest[:12]}.txt").write_bytes(raw)
+                    with (self.evidence / "telemetry-rejected.jsonl").open("a") as f:
+                        f.write(json.dumps({"slot": slot, "sha256": digest, "size": len(raw),
+                                            "crlf_count": raw.count(b"\r\n"),
+                                            "reason": "parse_failed" if parsed is None else "wrong_slot"}) + "\n")
                 continue
             records.append((parsed, raw))
         if not records:
@@ -92,3 +104,4 @@ class GuestTelemetry:
         return [e for e in self.events.values() if e.type == kind
                 and e.match_id == match_id
                 and all(e.payload.get(k) == v for k, v in payload.items())]
+

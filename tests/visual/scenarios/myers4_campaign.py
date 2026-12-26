@@ -230,6 +230,18 @@ def choose_create(initial):
             key("s" if attempt % 2 else "n", min(1.6, .85 + .12*attempt))
     require(False, "Unable to highlight System Link Create Game")
 
+def host_setup(path):
+    # Measured against the actual System Link Setup guest screenshot.
+    return (any(row_ocr(path, (225,62,565,103), t) == "system link setup" for t in (100,145,165))
+            and any(row_ocr(path, (205,140,398,174), t) == "game setup" for t in (100,145,165))
+            and any(row_ocr(path, (205,176,398,210), t) == "create a class" for t in (100,145,165)))
+
+def start_match_selected(path):
+    return (host_setup(path)
+            and green_pixels(path, (399,106,427,136)) >= 75
+            and any(row_ocr(path, (205,105,398,138), t) == "start match" for t in (145,165,100))
+            and any(row_ocr(path, (269,586,437,617), t) == "team deathmatch" for t in (100,145,165)))
+
 def wait_frame(prefix, predicate, seconds=90, image_predicate=None, retry_selected=None, retry_if=None):
     end = time.monotonic() + seconds
     attempt = 0
@@ -280,10 +292,33 @@ try:
                        image_predicate=lambda p: popup_selection(p) is not None,
                        retry_selected="System Link")
     choose_create(popup)
-    lobby = wait_frame("06-created-local-lobby", lambda t: "start game" in t and
-                       ("game setup" in t or "change map" in t or "game rules" in t),
+    lobby = wait_frame("06-created-local-lobby", None, image_predicate=host_setup,
                        seconds=150, retry_if=lambda p: popup_selection(p) == "create game")
-    require(False, "Created local host lobby; awaiting actual map setup and Start Game checkpoints")
+    # The actual create screen defaults to a selected Start Match and TDM.
+    # Map identity is NOT inferred from its preview: require mp_crash from the
+    # running production script, otherwise fail and inspect the map selector.
+    require(start_match_selected(lobby), "Actual local host screen highlights Start Match with Team Deathmatch")
+    wait_frame("06-start-match-stable", None, 60, image_predicate=start_match_selected)
+    from guest_telemetry import GuestTelemetry
+    from engine_assertions import idle
+    io_dir = Path(os.environ["GITHUB_WORKSPACE"]) / "fixture/game/_codxe/mods/myers4/io"
+    require(not any(io_dir.glob("status[01].txt")), "No stale guest status exists before match start")
+    telemetry = GuestTelemetry(io_dir, evidence)
+    key("j", 1.5)
+    def idle_hud(path):
+        state = telemetry.poll()
+        if not state:
+            return False
+        record(guest_phase=state.phase, guest_map=state.map_id, guest_health=state.health,
+               guest_status_sequence=state.sequence)
+        if not idle(state) or not telemetry.event("host_ready", None):
+            return False
+        text = ocr(path)
+        return "myers4" in text and "waiting for players" in text
+    wait_frame("06-crash-idle-hud", None, seconds=240, image_predicate=idle_hud, retry_if=start_match_selected)
+    telemetry.wait(idle, "Second distinct genuine healthy Crash IDLE status", seconds=90)
+    require(True, "Actual Crash TDM map loaded; idle state, no eligible players or bots, and Myers4 HUD verified")
+    require(False, "Real host IDLE reached; multiplayer player scenarios remain required")
 except Exception as error:
     record(error=str(error))
     raise
