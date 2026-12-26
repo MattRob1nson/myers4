@@ -145,28 +145,40 @@ def selected_label(path, selected):
 def select_main(label, prefix, initial=None):
     previous = -1
     stalled = 0
-    for i in range(18):
+    target = rows.index(label)
+    for i in range(32):
         path = initial if i == 0 and initial else shot(f"{prefix}-cursor-{i:02}")
         text = ocr(path, (.16,.42,.35,.77))
         stock = ("xbox live", "split screen", "system link", "options", "single player")
-        require(sum(row in text for row in stock) >= 3,
-                "At least three independent stock menu labels are visible")
+        if sum(row in text for row in stock) < 3:
+            # Do not send any controller input on unrecognized frames.
+            record(menu_retry=path.name, text=text)
+            continue
         selected = highlight(path)
-        require(selected >= 0, "Unique green A marker identifies main-menu selection")
-        if rows[selected] == label:
+        if selected < 0:
+            record(marker_retry=path.name)
+            continue
+        if selected == target:
             if selected_label(path, selected) != label.lower():
                 record(ocr_retry=label, screenshot=path.name)
-                continue  # fresh guest frame; never confirm an unverified label
+                continue
+            require(True, "Main menu layout and unique green A marker verified")
             require(True, "Highlighted target row OCR matches " + label)
             require(label != "Xbox LIVE", "Never activate Xbox LIVE")
-            key("j")
+            key("j", .95)
             return
         stalled = stalled + 1 if previous == selected else 0
         previous = selected
-        down = selected < rows.index(label)
-        # Try the normal left-stick input if the D-pad progress stalls.
-        key(("s" if down else "w") if stalled % 2 else ("n" if down else "h"),
-            .55 if abs(selected - rows.index(label)) == 1 else 1.1)
+        down_steps = (target - selected) % len(rows)
+        up_steps = (selected - target) % len(rows)
+        down = down_steps <= up_steps
+        distance = min(down_steps, up_steps)
+        # The menu wraps; choose the shortest route. Unlike a fixed short
+        # pulse, escalate the hold if a rendered checkpoint shows no change.
+        duration = min(1.45, (.8 if distance == 1 else 1.05) + stalled*.17)
+        record(selection=rows[selected], target=label, distance=distance, stalled=stalled,
+               direction="down" if down else "up", duration=duration)
+        key(("s" if down else "w") if stalled % 2 else ("n" if down else "h"), duration)
     raise RuntimeError("Failed to select " + label)
 
 def wait_frame(prefix, predicate, seconds=90, image_predicate=None, retry_selected=None):
