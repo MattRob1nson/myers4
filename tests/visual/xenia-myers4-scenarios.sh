@@ -106,7 +106,12 @@ if [[ "$route" == system-link ]]; then
     SDL_AUDIO_DRIVER=dummy SDL_AUDIO_DUMMY_TIMESCALE=1.0 SDL_JOYSTICK_HIDAPI=0 SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 \
     LIBGL_ALWAYS_SOFTWARE=1 VK_ICD_FILENAMES="$VK_ICD_FILENAMES" VK_DRIVER_FILES="$VK_DRIVER_FILES" \
     LD_LIBRARY_PATH="$root/netplay-runtime" \
-    bash -c 'printf "%s\n" "$$" > "$1"; shift; exec "$@"' _ "$root/netplay.pid" \
+    bash -c 'ulimit -c 0; printf "%s\n" "$" > "$1"; shift; exec "$@"' _ "$root/netplay.pid" \
+    gdb --batch --return-child-result \
+      -ex 'set pagination off' -ex 'set debuginfod enabled off' -ex 'set print thread-events off' \
+      -ex 'handle SIGSEGV nostop noprint pass' -ex 'handle SIGBUS nostop noprint pass' \
+      -ex 'handle SIGILL nostop noprint pass' -ex 'handle SIGFPE nostop noprint pass' \
+      -ex 'run' -ex 'thread apply all bt 16' -ex 'info sharedlibrary' --args \
     "$netplay" "$game" --config="$root/xenia-canary.config.toml" --storage_root="$root" \
     --network_mode=1 --bind_interface=true --api_address=127.0.0.1:9/ --xstorage_backend=false --xhttp=false \
     --gpu=vulkan --vulkan_device=0 --apu=sdl --hid=sdl --keyboard_mode=0 --allow_plugins=true \
