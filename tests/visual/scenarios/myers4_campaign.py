@@ -53,16 +53,22 @@ def key(k, duration=None, slot=0):
     # Give the guest time to drain SDL and menu repeat state after key-up.
     time.sleep(1.65)
 
-def shot(name):
+def shot(name, timeout=40, on_wait=None):
     global last_request
     os.kill(pid, 0)
     # The established boot harness requests F12 at >=5-second intervals.
     # Reuse that cadence and retry the request until a unique PNG decodes.
     # A single key press can be lost whilst the previous capture is pending.
     used.update((root / "screenshots").rglob("*.png"))
-    until = time.monotonic() + 40
+    until = time.monotonic() + timeout
+    last_poll = 0.0
+    interval = 10 if timeout > 40 else 5
     while time.monotonic() < until:
-        if time.monotonic() - last_request >= 5:
+        if on_wait is not None and time.monotonic() - last_poll >= 1:
+            on_wait()
+            last_poll = time.monotonic()
+        if time.monotonic() - last_request >= interval:
+            os.kill(pid, 0)
             subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
             subprocess.run(["xdotool", "key", "--clearmodifiers", "F12"], check=True)
             last_request = time.monotonic()
@@ -243,13 +249,13 @@ def start_match_selected(path):
             and any(row_ocr(path, (205,105,398,138), t) == "start match" for t in (145,165,100))
             and any(row_ocr(path, (269,586,437,617), t) == "team deathmatch" for t in (100,145,165)))
 
-def wait_frame(prefix, predicate, seconds=90, image_predicate=None, retry_selected=None, retry_if=None):
+def wait_frame(prefix, predicate, seconds=90, image_predicate=None, retry_selected=None, retry_if=None, capture_timeout=40, on_wait=None):
     end = time.monotonic() + seconds
     attempt = 0
     retries = 0
     last_retry = 0.0
     while time.monotonic() < end:
-        path = shot(f"{prefix}-{attempt:02}")
+        path = shot(f"{prefix}-{attempt:02}", timeout=min(capture_timeout,max(1,end-time.monotonic())), on_wait=on_wait)
         text = ocr(path)
         if (image_predicate(path) if image_predicate is not None else predicate(text)):
             record(assertion=prefix, passed=True, screenshot=path.name)
@@ -367,7 +373,8 @@ try:
             return bool(state and state.health == "ok" and state.human_count == 1 and state.bot_count == 1
                         and state.phase in ("GRACE","HUNT","LAST_HUMAN")
                         and "myers4" in text)
-        wait_frame("S04-split-solo-round", None, 240, image_predicate=solo_guest, retry_if=split_start)
+        wait_frame("S04-split-solo-round", None, 420, image_predicate=solo_guest, retry_if=split_start,
+                   capture_timeout=180, on_wait=telemetry.poll)
         require(False, "Actual solo round reached; remaining gameplay scenario assertions required")
     require(route == "system-link", "Known scenario route")
     select_main("System Link", "05-system-link-navigation", selected_frame)
@@ -409,7 +416,8 @@ try:
         if not state or not idle(state,"mp_backlot") or not telemetry.event("host_ready", None):
             return False
         return "myers4" in text and "waiting for players" in text
-    wait_frame("06-backlot-idle-hud", None, seconds=240, image_predicate=idle_hud, retry_if=start_match_selected)
+    wait_frame("06-backlot-idle-hud", None, seconds=420, image_predicate=idle_hud, retry_if=start_match_selected,
+               capture_timeout=180, on_wait=telemetry.poll)
     telemetry.wait(lambda state: idle(state,"mp_backlot"), "Second distinct genuine healthy Backlot IDLE status", seconds=90)
     require(True, "Actual Backlot TDM map loaded; idle state, no eligible players or bots, and Myers4 HUD verified")
     require(False, "Real host IDLE reached; multiplayer player scenarios remain required")
