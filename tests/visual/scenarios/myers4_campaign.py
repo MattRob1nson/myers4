@@ -15,6 +15,7 @@ from PIL import Image, ImageOps
 root, evidence, window, pid = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], int(sys.argv[4])
 journal = evidence / "campaign.jsonl"
 used = set((root / "screenshots").glob("*.png"))
+last_request = time.monotonic()
 rows = ("Xbox LIVE", "Split Screen", "System Link", "Options", "Mods", "Single Player")
 ys = (329, 366, 403, 453, 489, 525)
 
@@ -34,13 +35,19 @@ def key(k):
     record(input=k)
 
 def shot(name):
+    global last_request
     os.kill(pid, 0)
-    # Only newly generated, fully decoded original framebuffer PNGs.
+    # The established boot harness requests F12 at >=5-second intervals.
+    # Reuse that cadence and retry the request until a unique PNG decodes.
+    # A single key press can be lost whilst the previous capture is pending.
     used.update((root / "screenshots").glob("*.png"))
-    subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
-    subprocess.run(["xdotool", "key", "F12"], check=True)
-    until = time.monotonic() + 20
+    until = time.monotonic() + 40
     while time.monotonic() < until:
+        if time.monotonic() - last_request >= 5:
+            subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
+            subprocess.run(["xdotool", "key", "--clearmodifiers", "F12"], check=True)
+            last_request = time.monotonic()
+            record(capture_request=name, existing_files=len(used))
         for candidate in sorted(set((root / "screenshots").glob("*.png")) - used):
             try:
                 with Image.open(candidate) as im:
@@ -86,9 +93,9 @@ def highlight(path):
     record(highlight_pixels=counts)
     return counts.index(max(counts)) if max(counts) >= 75 and sum(c >= 75 for c in counts) == 1 else -1
 
-def select_main(label, prefix):
+def select_main(label, prefix, initial=None):
     for i in range(8):
-        path = shot(f"{prefix}-cursor-{i:02}")
+        path = initial if i == 0 and initial else shot(f"{prefix}-cursor-{i:02}")
         text = ocr(path, (.16,.42,.35,.77))
         require("mods" in text and ("system link" in text or "split screen" in text),
                 "Main menu visible before navigation")
@@ -98,7 +105,7 @@ def select_main(label, prefix):
             require(label != "Xbox LIVE", "Never activate Xbox LIVE")
             key("j")
             return
-        key("s" if selected < rows.index(label) else "w")
+        key("n" if selected < rows.index(label) else "h")
     raise RuntimeError("Failed to select " + label)
 
 def wait_frame(prefix, predicate, seconds=90):
@@ -115,7 +122,7 @@ def wait_frame(prefix, predicate, seconds=90):
     require(False, prefix + " not observed")
 
 try:
-    select_main("Mods", "03-mods-navigation")
+    select_main("Mods", "03-mods-navigation", evidence / "02-codxe-mods-menu.png")
     wait_frame("03-myers4-listed", lambda t: "myers4" in t and "mods" in t)
     # Only one mod is installed, so the list entry should receive focus.
     key("j")

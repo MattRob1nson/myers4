@@ -95,6 +95,9 @@ jobs:
           keyboard_mode = 1
           [HID.Key]
           keybind_a = "J"
+          keybind_b = "B"
+          keybind_dpad_down = "N"
+          keybind_dpad_up = "H"
           [General]
           discord = false
           allow_plugins = true
