@@ -29,7 +29,7 @@ Before you start, on the stock console, photograph its CoD4 rank, XP and options
 1. Start the unchanged original game. Pass: it works as always.
 2. Start the game copy, choose Mods, Myers4. Pass: the mod is named on screen, no error.
 3. Open System Link without changing the rules. Verify and photograph the lobby and Game Setup
-   showing Team Deathmatch, Old School and the shipped rules before choosing Crash and starting.
+   showing Team Deathmatch, Old School, minuscule health and the shipped rules before choosing Crash and starting.
    Start with a different gametype and Old School disabled before activating the mod to prove
    the preset really applies, and verify it again after opening the lobby. Do the same for an
    authorised private lobby; System Link cannot establish the Xbox Live UI result.
@@ -73,7 +73,7 @@ Set `round_seconds=900` for lines 1 to 8.
 
 1. First 30 seconds: the bot stands still. Knife it. Pass: it is not hurt.
 2. Jump from a height. Pass: Old School high jumps, unlimited sprint.
-3. Pick up a weapon and shoot the bot. Pass: the weapon has usable ammo; the bot slows briefly, recovers speed and loses no health. Repeat with a grenade. Record the impact and recovery.
+3. Pick up a weapon and shoot the bot. Pass: the weapon has usable ammo; the bot slows briefly, recovers speed and remains at 1 HP. Verify the survivor also spawns with 1 HP. Repeat with a grenade. Record the impact and recovery.
 4. Let the bot find you. Pass: it moves around obstacles and only knifes, never shoots.
 5. Get knifed. Pass: `Mike Myers wins`; you do not respawn before the next round.
 6. Next round, after the 30 seconds, knife the bot. Pass: `Humans win`, only once.

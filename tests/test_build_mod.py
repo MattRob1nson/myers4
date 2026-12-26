@@ -140,6 +140,7 @@ def test_lobby_preset_is_shipped_and_only_sets_gameplay_dvars(
         "ui_gametype": "war",
         "g_gametype": "war",
         "scr_oldschool": "1",
+        "scr_player_maxhealth": "1",
         "scr_war_scorelimit": "0",
         "scr_war_timelimit": "0",
         "scr_war_roundlimit": "1",

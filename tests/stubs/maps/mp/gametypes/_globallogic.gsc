@@ -139,8 +139,11 @@ spawnPlayer()
 
 	self.sessionteam = self.team;
 	self.sessionstate = "playing";
+	// Simulate stock spawn overwriting health, including Old School double.
 	self.maxhealth = 100;
-	self.health = 100;
+	if ( level.oldschool )
+		self.maxhealth = 200;
+	self.health = self.maxhealth;
 	[[level.onSpawnPlayer]]();
 
 	// Distinct fixture loadouts for Old School and the stock assault class.

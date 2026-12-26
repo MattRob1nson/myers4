@@ -159,7 +159,7 @@ The private-match setting is read each map load. Myers4 allows an online session
 1. Launch the copied CoD4 game's `default_mp.xex`.
 2. Select **Mods → Myers4**. Verify Myers4 is named as the selected mod when you return to the menu.
 3. Enter the Xbox Live multiplayer menu and choose **Private Match**.
-4. The shipped lobby preset requests **Team Deathmatch**, **Old School**, unlimited stock score/time/lives, one stock round, no killcam or killstreaks, no team balancing and no friendly fire. Verify those settings in Game Setup before starting (the stock lobby may reset settings when it opens; correct any discrepancies manually until the pre-match regression is verified). Choose your starting map and set the lobby to invite-only using the available privacy options.
+4. The shipped lobby preset requests **Team Deathmatch**, **Old School**, minuscule health (1 HP), unlimited stock score/time/lives, one stock round, no killcam or killstreaks, no team balancing and no friendly fire. Verify those settings in Game Setup before starting (the stock lobby may reset settings when it opens; correct any discrepancies manually until the pre-match regression is verified). Choose your starting map and set the lobby to invite-only using the available privacy options.
 5. Start the match with the host alone and verify the idle HUD. The host is a spectator and does not count as a player.
 6. Check the in-game HUD and, if available via Aurora or local FTP, open the newer of `_codxe/mods/myers4/io/status0.txt` and `status1.txt`.
 
@@ -183,6 +183,7 @@ Expected gameplay:
 - With two or more humans, a human becomes the hunter and the solo bot is removed at the next round.
 - Hunters are held during the grace period; no player combat damage or impact slowdown is applied.
 - Player-controlled hunters and survivors keep normal stock/Old School weapons, ammunition and pickups. Opposing gunfire, explosive hits and early survivor melee do not reduce health, but refresh a brief 30% movement slowdown (750 ms). The AI hunter remains knife-only. Native hit markers and actual physical-console slowdown still require verification.
+- Both playing roles spawn with 1 HP, overriding the stock Old School health increase. The damage gate still rejects disallowed attacks; legal knife hits are lethal. Allowed environmental damage to survivors can therefore be fatal with even a small hit.
 - The hunter can eliminate survivors only with melee. With only one human surviving, that player may kill the hunter only by knife melee; bullets, explosives and grenade impacts remain non-lethal. Environmental damage to survivors retains the existing rules.
 - The round ends on the last elimination, timer expiration or applicable rule outcome.
 - Players joining mid-round spectate until the next round.

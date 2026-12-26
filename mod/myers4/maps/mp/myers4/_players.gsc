@@ -110,6 +110,12 @@ weaponPolicy()
 
 	self waittill( "spawned_player" );
 
+	// Old School may have already assigned double health in the stock spawn.
+	// Enforce minuscule health for both roles after that initialisation.
+	// The damage gate, not extra health, protects against disallowed attacks.
+	self.maxhealth = 1;
+	self.health = 1;
+
 	// Player-controlled roles keep the stock class/Old School weapons,
 	// ammunition and pickups. Retain knife-only AI (Bot Warfare fire off).
 	self clearPerks();

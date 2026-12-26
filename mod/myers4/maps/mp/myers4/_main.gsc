@@ -49,6 +49,7 @@ setRuleDvars()
 	setdvar( "scr_game_hardpoints", 0 );
 	setdvar( "scr_teambalance", 0 );
 	setdvar( "scr_team_fftype", 0 );
+	setdvar( "scr_player_maxhealth", 1 );
 }
 
 setOldschool()

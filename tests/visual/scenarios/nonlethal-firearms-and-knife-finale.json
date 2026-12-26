@@ -3,18 +3,18 @@
   "kind": "in-engine-gameplay-and-hardware-regression",
   "fixture": "CoD4 TU4 with pinned CoD Xe and exact candidate Myers4 package; stock Backlot; host spectator; three joined eligible player-controlled profiles",
   "inputs": [
-    "Verify stock weapons/usable ammo and pick up another weapon",
+    "Verify both roles spawn at 1 HP with Old School enabled, stock weapons/usable ammo, and pick up another weapon",
     "During grace fire both ways and confirm no health damage or slow, hunter frozen",
     "After release fire opposing bullets and throw explosives; record each victim health and movement scale before, during, and after impact using read-only genuine engine observation",
     "Repeat impacts before expiry; verify refresh without stacking, and recovery",
     "Knife hunter before the final survivor; verify no damage",
-    "Hunter knives one survivor; final survivor uses gunfire and grenade impact, then knife melee",
+    "Hunter eliminates one survivor in a single knife hit; final survivor uses gunfire and grenade impact, then knife melee",
     "Repeat solo with the AI hunter, verifying the slow and recovery and that it never fires"
   ],
   "checkpoints": [
     {
       "id": "combat-stock-ammo",
-      "expected": "Both human-controlled roles have usable ammo, pickups retain ammo, fire/reload consume and replenish ammo normally; real HUD and guest observations",
+      "expected": "Both human-controlled roles have 1 HP and usable ammo, pickups retain ammo, fire/reload consume and replenish ammo normally; real HUD and guest observations",
       "screenshots": ["combat-stock-ammo-*.png"]
     },
     {
@@ -34,7 +34,7 @@
     },
     {
       "id": "combat-final-knife-only",
-      "expected": "Hunter immune to even headshots, explosives and grenade impact at LAST_HUMAN; the final survivor's legal melee produces exactly one humans_win/hunter_knifed outcome",
+      "expected": "Hunter immune to even headshots, explosives and grenade impact at LAST_HUMAN; the final survivor's single legal knife hit produces exactly one humans_win/hunter_knifed outcome",
       "screenshots": ["combat-final-knife-only-*.png"]
     },
     {

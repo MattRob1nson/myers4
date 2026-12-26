@@ -3,7 +3,7 @@
   "kind": "in-engine-menu-and-hardware-regression",
   "fixture": "CoD4 TU4 with pinned CoD Xe and exact candidate Myers4 package; one signed-in local profile; stock lobby before mod activation",
   "inputs": [
-    "Set a non-TDM game mode, Old School off, finite stock score/time limits and a known supported starting map",
+    "Set a non-TDM game mode, Old School off, double health, finite stock score/time limits and a known supported starting map",
     "Return to Mods and activate Myers4",
     "Open System Link lobby, inspect Game Setup and verify the preset without changing anything",
     "Select Backlot, start manually, and join with a player profile; inspect Old School weapon pickups",
@@ -12,7 +12,7 @@
   "checkpoints": [
     {
       "id": "lobby-preset-before",
-      "expected": "Non-TDM game type, Old School off and finite stock match limits before activation",
+      "expected": "Non-TDM game type, Old School off, double health and finite stock match limits before activation",
       "screenshots": ["lobby-preset-before-*.png"]
     },
     {
@@ -22,12 +22,12 @@
     },
     {
       "id": "lobby-preset-rules",
-      "expected": "Game Setup shows Old School on, stock score and time unlimited, one stock round, unlimited lives, no killcam or killstreaks, no auto-balance or friendly fire",
+      "expected": "Game Setup shows Old School on, minuscule maximum health, stock score and time unlimited, one stock round, unlimited lives, no killcam or killstreaks, no auto-balance or friendly fire",
       "screenshots": ["lobby-preset-rules-*.png"]
     },
     {
       "id": "lobby-preset-start",
-      "expected": "Match starts only after explicit host input; Backlot loads with Old School weapon pickups",
+      "expected": "Match starts only after explicit host input; Backlot loads with Old School weapon pickups and both human and hunter spawn at 1 HP (read-only engine observation)",
       "screenshots": ["lobby-preset-start-*.png"]
     },
     {
