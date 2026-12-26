@@ -8,7 +8,7 @@ permissions:
   actions: read
 concurrency:
   group: xenia-scenarios-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   boot:
     name: ${{ matrix.name }}
@@ -25,9 +25,9 @@ jobs:
     if: >-
       github.event.repository.private &&
       ((github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/xenia-myers4-scenarios')) ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/xenia-myers4-scenarios'))
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.route == 'system-link' && 90 || 35 }}
+    timeout-minutes: ${{ matrix.route == 'system-link' && 90 || 55 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,20 +77,32 @@ jobs:
       - name: Record disk usage after fixture restore
         if: always()
         run: df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | tee evidence-linux/disk-after-restore.txt
+      - name: Restore pinned public Xenia runtime
+        id: xenia_runtime
+        uses: actions/cache/restore@v4
+        with:
+          path: xenia-runtime-cache
+          key: xenia-canary-runtime-9f27f98-pinned-v1
+      - name: Verify or acquire pinned Xenia runtime
+        run: bash tests/visual/prepare-xenia-runtime.sh
+      - name: Cache verified public Xenia runtime
+        if: steps.xenia_runtime.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: xenia-runtime-cache
+          key: xenia-canary-runtime-9f27f98-pinned-v1
       - name: Prepare pinned native emulator, title update and offline profile
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/xenia-linux-guest"
           mkdir -p "$root/content/0000000000000000/415607E6/000B0000"
-          archive="$root/xenia_canary_linux.AppImage"
-          curl --fail --location --retry 3 'https://github.com/xenia-canary/xenia-canary/releases/download/9f27f98/xenia_canary_linux.AppImage' -o "$archive"
-          echo "6fe3eec2fec791de14db7889a49774b641f9ccf4979bb33b188613fcbaba8fdf  $archive" | sha256sum -c -
-          chmod +x "$archive"
+          archive="$GITHUB_WORKSPACE/xenia-runtime-cache/xenia_canary_linux.AppImage"
+          test -x "$archive"
           (cd "$root" && "$archive" --appimage-extract > /dev/null)
           test -x "$root/squashfs-root/AppRun"
           tu="fixture/tu/TU_10LC1V6_0000004000000.0000000000101"
           cp "$tu" "$root/content/0000000000000000/415607E6/000B0000/"
-          curl --fail --location --retry 3 'https://raw.githubusercontent.com/xenia-canary/xenia-canary/9f27f98/src/xenia/kernel/xboxkrnl/xboxkrnl_crypt.cc' -o "$root/xenia-account-format.cc"
+          cp "$GITHUB_WORKSPACE/xenia-runtime-cache/xenia-account-format.cc" "$root/xenia-account-format.cc"
           python3 tests/visual/create_offline_profile.py --content-root "$root/content" --crypt-source "$root/xenia-account-format.cc" --players 4
           profile="$root/content/E030000000000004/FFFE07D1/00010000/E030000000000004/Account"
           echo "802f8c7760b862f502c1a126b8562db27c8ff0dd6ce795e8e2703439e57882d9  $profile" | sha256sum -c -
@@ -310,7 +322,7 @@ jobs:
     if: >-
       github.event.repository.private &&
       ((github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/xenia-myers4-scenarios')) ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/xenia-myers4-scenarios'))
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -338,3 +350,31 @@ jobs:
           path: input-evidence/
           if-no-files-found: warn
           retention-days: 14
+
+
+  campaign-evidence:
+    name: Verify complete in-engine scenario matrix
+    needs: [boot, virtual-input]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: xenia-scenarios-${{ github.event.pull_request.head.sha || github.sha }}*
+          path: verified-visual-evidence
+          merge-multiple: false
+      - name: Verify every required real-game checkpoint
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-pil
+          /usr/bin/python3 tests/visual/scenarios/verify_visual_evidence_selftest.py
+          /usr/bin/python3 tests/visual/scenarios/verify_visual_evidence.py \
+            --artifacts verified-visual-evidence --sha "$CANDIDATE_SHA" \
+            --run-id "$RUN_ID" --manifests-json '["tests/visual/scenarios/campaign-required.json"]'

@@ -55,10 +55,8 @@ cp "$root/source.txt" "$root/source-commit.txt" "$root/binary.sha256" "$evidence
 file "$binary" | tee "$evidence/binary-format.txt"
 if [[ "${MYERS4_NETPLAY_ACQUIRE_ONLY:-0}" == 1 ]]; then exit 0; fi
 # The current already-pinned AppImage supplies SDL3's dynamic runtime.
-appimage="$RUNNER_TEMP/xenia-runtime.AppImage"
-curl -fsSL --retry 3 'https://github.com/xenia-canary/xenia-canary/releases/download/9f27f98/xenia_canary_linux.AppImage' -o "$appimage"
-echo "6fe3eec2fec791de14db7889a49774b641f9ccf4979bb33b188613fcbaba8fdf  $appimage" | sha256sum -c -
-chmod +x "$appimage"
+bash "$GITHUB_WORKSPACE/tests/visual/prepare-xenia-runtime.sh"
+appimage="$GITHUB_WORKSPACE/xenia-runtime-cache/xenia_canary_linux.AppImage"
 (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract >/dev/null)
 sdl=$(find "$RUNNER_TEMP/squashfs-root" -name 'libSDL3.so.0' | head -1)
 test -n "$sdl"
@@ -125,3 +123,4 @@ for pair in 'myers4-preflight-a m4a' 'myers4-preflight-b m4b'; do
 done
 sudo ip netns exec myers4-preflight-a ping -c 2 -W 2 10.77.0.2 | tee "$evidence/isolated-lan-ping.txt"
 printf '%s\n' 'Pinned native Netplay window launched offline; isolated hosted LAN peers verified. No CoD4 session or Xbox LIVE was tested.' >> "$GITHUB_STEP_SUMMARY"
+

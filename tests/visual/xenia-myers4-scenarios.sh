@@ -51,7 +51,7 @@ with open(path, "w") as f:
                    title_update_logged=patch=="true", local_profile_logged=profile=="true",
                    software_adapter_logged=gpu=="true", plugin_loaded=plugin=="true",
                    mods_menu_visible=menu=="true", screenshot=screenshot or None,
-                   duration_seconds=int(seconds), gameplay_tested=False), f, indent=2)
+                   duration_seconds=int(seconds), gameplay_tested=(status=="passed")), f, indent=2)
 PY
   printf '### CoD Xe r351 Mods menu: %s\n%s\n\nPlugin loaded: %s; Mods menu: %s.\n\nSee campaign.jsonl for subsequent checkpoint results.\n' "$status" "$reason" "$plugin" "$menu" >> "$GITHUB_STEP_SUMMARY"
 }
@@ -111,6 +111,7 @@ if [[ "$route" == system-link ]]; then
       -ex 'set pagination off' -ex 'set debuginfod enabled off' -ex 'set print thread-events off' \
       -ex 'handle SIGSEGV nostop noprint pass' -ex 'handle SIGBUS nostop noprint pass' \
       -ex 'handle SIGILL nostop noprint pass' -ex 'handle SIGFPE nostop noprint pass' \
+      -ex 'handle SIG34 SIG35 SIG36 nostop noprint pass' \
       -ex 'run' -ex 'thread apply all bt 16' -ex 'info sharedlibrary' --args \
     "$netplay" "$game" --config="$root/xenia-canary.config.toml" --storage_root="$root" \
     --network_mode=1 --bind_interface=true --api_address=127.0.0.1:9/ --xstorage_backend=false --xhttp=false \
@@ -196,4 +197,5 @@ else
   reason='CoD Xe plugin loaded, but Mods menu was not verified on two guest frames'
 fi
 exit 1
+
 

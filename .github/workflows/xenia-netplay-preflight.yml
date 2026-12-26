@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/xenia-netplay-preflight.yml'
       - 'tests/visual/prepare-netplay.sh'
+      - 'tests/visual/prepare-xenia-runtime.sh'
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,6 +36,20 @@ jobs:
         with:
           path: netplay-cache
           key: xenia-netplay-linux-29a0f109b3f60900-shared-unwind-v1
+      - name: Restore pinned public Xenia runtime
+        id: xenia_runtime
+        uses: actions/cache/restore@v4
+        with:
+          path: xenia-runtime-cache
+          key: xenia-canary-runtime-9f27f98-pinned-v1
+      - name: Verify or acquire pinned Xenia runtime
+        run: bash tests/visual/prepare-xenia-runtime.sh
+      - name: Cache verified public Xenia runtime
+        if: steps.xenia_runtime.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: xenia-runtime-cache
+          key: xenia-canary-runtime-9f27f98-pinned-v1
       - name: Verify or build pinned executable
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,3 +66,4 @@ jobs:
           path: netplay-evidence/
           if-no-files-found: warn
           retention-days: 14
+

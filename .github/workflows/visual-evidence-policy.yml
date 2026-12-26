@@ -6,12 +6,17 @@ permissions:
   contents: read
   pull-requests: read
   actions: read
+concurrency:
+  group: visual-evidence-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   evidence:
     name: Visual evidence policy
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
     steps:
       - uses: actions/github-script@v7
+        id: policy
         with:
           script: |
             const pr = context.payload.pull_request;
@@ -19,23 +24,74 @@ jobs:
             const files = await github.paginate(github.rest.pulls.listFiles, {
               ...repo, pull_number: pr.number, per_page: 100
             });
-            // Fail closed for runtime changes; only obvious documentation and
-            // test infrastructure changes are exempt. Renames count both paths.
+            // Fail closed for runtime changes; renames count both paths.
             const exempt = p => /^(?:\.github\/|tests\/|docs\/)/.test(p)
               || /^(?:README\.md|AGENTS\.md|LICENSE(?:\.md)?|\.gitignore)$/.test(p);
             const runtime = files.filter(f => !exempt(f.filename)
               || (f.previous_filename && !exempt(f.previous_filename)));
+            core.setOutput('required', runtime.length ? 'true' : 'false');
             if (!runtime.length) {
               core.notice('No runtime files changed; new visual scenario not required.');
               return;
             }
+            if (!context.payload.repository.private || pr.head.repo.full_name !== pr.base.repo.full_name) {
+              core.setFailed('Runtime changes require a trusted same-repository private scenario run.');
+              return;
+            }
             const scenarios = files.filter(f => f.status === 'added'
-              && /^tests\/visual\/scenarios\/[a-z0-9][a-z0-9-]*\.json$/.test(f.filename));
+              && /^tests\/visual\/scenarios\/[a-z0-9][a-z0-9-]*\.json$/.test(f.filename))
+              .map(f => f.filename);
             if (!scenarios.length) {
               core.setFailed('Runtime change requires a new named visual scenario in tests/visual/scenarios/. Existing screenshots or revised baselines alone do not count.');
               return;
             }
-            // Do not accept a preflight, boot-only result or an artifact from
-            // another SHA as gameplay evidence. This fails closed until the
-            // gameplay harness is implemented and verified.
-            core.setFailed('Visual gameplay evidence is not yet available: the in-engine gameplay harness must be completed before runtime changes may pass this check.');
+            core.setOutput('manifests', JSON.stringify(scenarios));
+            const end = Date.now() + 105 * 60 * 1000;
+            while (Date.now() < end) {
+              const response = await github.rest.actions.listWorkflowRuns({
+                ...repo, workflow_id: 'xenia-myers4-scenarios.yml',
+                event: 'pull_request', head_sha: pr.head.sha, per_page: 100
+              });
+              const run = response.data.workflow_runs
+                .filter(run => run.head_sha === pr.head.sha && run.head_branch === pr.head.ref
+                  && run.head_repository?.full_name === pr.head.repo.full_name)
+                .sort((a,b) => b.id-a.id)[0];
+              if (run?.status === 'completed') {
+                if (run.conclusion !== 'success') {
+                  core.setFailed(`Exact candidate scenario workflow ${run.id}: ${run.conclusion}`);
+                  return;
+                }
+                core.setOutput('run-id', String(run.id));
+                return;
+              }
+              core.info(run ? `Waiting for actual scenario workflow ${run.id}: ${run.status}`
+                : 'Waiting for exact candidate scenario workflow to start');
+              await new Promise(resolve => setTimeout(resolve, 30000));
+            }
+            core.setFailed('Timed out waiting for a successful exact candidate scenario workflow.');
+      - uses: actions/checkout@v4
+        if: steps.policy.outputs.required == 'true'
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: steps.policy.outputs.required == 'true'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.policy.outputs.run-id }}
+          pattern: xenia-scenarios-${{ github.event.pull_request.head.sha }}*
+          path: verified-visual-evidence
+          merge-multiple: false
+      - name: Verify authentic exact-commit gameplay screenshots and each new checkpoint
+        if: steps.policy.outputs.required == 'true'
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ steps.policy.outputs.run-id }}
+          SCENARIOS_JSON: ${{ steps.policy.outputs.manifests }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-pil
+          /usr/bin/python3 tests/visual/scenarios/verify_visual_evidence_selftest.py
+          /usr/bin/python3 tests/visual/scenarios/verify_visual_evidence.py \
+            --artifacts verified-visual-evidence --sha "$CANDIDATE_SHA" \
+            --run-id "$RUN_ID" --manifests-json "$SCENARIOS_JSON"
