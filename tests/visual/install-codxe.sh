@@ -9,9 +9,30 @@ pin=fd6e9525666f5404433a782d60a4bc91cbaf4981
 raw="https://raw.githubusercontent.com/michaeloliverx/codxe/$pin/resources/xenia"
 plugin="$root/plugins/415607E6"
 mkdir -p "$plugin" "$root/patches" "$evidence"
-curl -fsSL --retry 3 'https://api.github.com/repos/michaeloliverx/codxe/releases/tags/r351' -o "$root/codxe-release.json"
-curl -fsSL --retry 3 'https://github.com/michaeloliverx/codxe/releases/download/r351/codxe.xex' -o "$plugin/codxe.xex"
-curl -fsSL --retry 3 "$raw/plugins/415607E6/plugins.toml" -o "$root/upstream-plugins.toml"
+# Pinned asset identity and published digest captured in previously verified
+# r351 integration evidence. Do not make an anonymous release API request
+# each run: the hosted runner can receive HTTP 403 from shared rate limits.
+cache="$GITHUB_WORKSPACE/codxe-r351-cache"
+mkdir -p "$cache"
+digest=c06148c3a6ec47f6836e1ca668df42d4dcabd4d1400783753747bc10dc44342f
+if [[ ! -f "$cache/codxe.xex" ]]; then
+  echo "Downloading pinned CoD Xe r351 asset 601925545"
+  if ! curl -fsSL --retry 3 'https://github.com/michaeloliverx/codxe/releases/download/r351/codxe.xex' -o "$cache/codxe.xex.tmp"; then
+    test -n "${GH_TOKEN:-}"
+    curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' \
+      'https://api.github.com/repos/michaeloliverx/codxe/releases/assets/601925545' -o "$cache/codxe.xex.tmp"
+  fi
+  echo "$digest  $cache/codxe.xex.tmp" | sha256sum -c -
+  mv "$cache/codxe.xex.tmp" "$cache/codxe.xex"
+fi
+echo "$digest  $cache/codxe.xex" | sha256sum -c -
+if [[ ! -f "$cache/upstream-plugins.toml" ]]; then
+  echo "Downloading upstream plugin configuration at pinned source commit"
+  curl -fsSL --retry 3 "$raw/plugins/415607E6/plugins.toml" -o "$cache/upstream-plugins.toml"
+fi
+test "$(git hash-object "$cache/upstream-plugins.toml")" = 985ccf054d3cb2011044c30306a906f4f0e6820c
+install -m 0644 "$cache/codxe.xex" "$plugin/codxe.xex"
+install -m 0644 "$cache/upstream-plugins.toml" "$root/upstream-plugins.toml"
 python3 - "$root" "$evidence" "$pin" <<'PY'
 import hashlib
 import json
@@ -22,16 +43,10 @@ from pathlib import Path
 root, evidence = map(Path, sys.argv[1:3])
 pin = sys.argv[3]
 plugin = root / "plugins/415607E6"
-release = json.loads((root / "codxe-release.json").read_text())
-assert release["tag_name"] == "r351"
-asset, = [a for a in release["assets"] if a["name"] == "codxe.xex"]
 binary = (plugin / "codxe.xex").read_bytes()
 assert binary[:4] == b"XEX2", "Not a XEX2 executable"
-assert len(binary) == asset["size"], "Release asset size mismatch"
 digest = hashlib.sha256(binary).hexdigest()
 assert digest == "c06148c3a6ec47f6836e1ca668df42d4dcabd4d1400783753747bc10dc44342f", "Pinned r351 plugin digest mismatch"
-if asset.get("digest"):
-    assert asset["digest"] == "sha256:" + digest, "Release asset digest mismatch"
 
 upstream = tomllib.loads((root / "upstream-plugins.toml").read_text())
 assert upstream["title_id"] == "415607E6"
@@ -49,8 +64,9 @@ assert entry["file"] == "codxe.xex" and entry["is_enabled"]
 # The patched title update (TU4) is still applied by Xenia separately.
 assert not any((root / "patches").glob("*.patch.toml")), "Unexpected game patches"
 (evidence / "codxe-provenance.json").write_text(json.dumps({
-    "release": release["tag_name"], "source_commit": pin, "asset_id": asset["id"],
-    "asset_sha256": digest, "upstream_digest": asset.get("digest"),
+    "release": "r351", "source_commit": pin, "asset_id": 601925545,
+    "asset_sha256": digest, "upstream_digest": "sha256:c06148c3a6ec47f6836e1ca668df42d4dcabd4d1400783753747bc10dc44342f",
+    "upstream_config_git_blob": "985ccf054d3cb2011044c30306a906f4f0e6820c",
     "module_hash": entry["hash"], "patch": "none (stock guest memory allocation; TU4 still applied)"
 }, indent=2))
 PY
