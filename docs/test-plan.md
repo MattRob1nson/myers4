@@ -28,7 +28,12 @@ Before you start, on the stock console, photograph its CoD4 rank, XP and options
 
 1. Start the unchanged original game. Pass: it works as always.
 2. Start the game copy, choose Mods, Myers4. Pass: the mod is named on screen, no error.
-3. System Link, Team Deathmatch, Crash, start. Pass: `Myers4` and `Waiting for players`
+3. Open System Link without changing the rules. Verify and photograph the lobby and Game Setup
+   showing Team Deathmatch, Old School and the shipped rules before choosing Crash and starting.
+   Start with a different gametype and Old School disabled before activating the mod to prove
+   the preset really applies, and verify it again after opening the lobby. Do the same for an
+   authorised private lobby; System Link cannot establish the Xbox Live UI result.
+   Pass: `Myers4` and `Waiting for players`
    are shown and the host stays a spectator.
 4. Wait two minutes. Pass: nothing changes, no bot appears.
 5. With a file browser or FTP open `_codxe\mods\myers4\io\status0.txt`. Pass: it starts with

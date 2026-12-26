@@ -120,6 +120,7 @@ CoD4/
     └── mods/
         └── myers4/
             ├── MANIFEST.sha256
+            ├── mod.cfg
             ├── config/
             │   └── myers4.cfg
             ├── maps/
@@ -149,6 +150,8 @@ hud=1
 
 Once testing is successful, restore `round_seconds=900` and `grace_seconds=30` for full-length rounds.
 
+CoD Xe executes the root `mod.cfg` when Myers4 is activated. This preset is separate from `config/myers4.cfg`, which controls the custom game and is read on map load. The shipped preset enables Old School; to intentionally disable it, also change `scr_oldschool` in `mod.cfg` and check the lobby setting before starting. Unloading Myers4 does not automatically restore the previous lobby settings; reset them before hosting a different game.
+
 The private-match setting is read each map load. Myers4 allows an online session only when the game identifies it as private and unranked. It does not change the session flags.
 
 ## 6. Host an Xbox Live private match
@@ -156,7 +159,7 @@ The private-match setting is read each map load. Myers4 allows an online session
 1. Launch the copied CoD4 game's `default_mp.xex`.
 2. Select **Mods → Myers4**. Verify Myers4 is named as the selected mod when you return to the menu.
 3. Enter the Xbox Live multiplayer menu and choose **Private Match**.
-4. Choose **Team Deathmatch**, then **Crash** for the initial map. Set the lobby to invite-only using the available privacy options.
+4. The shipped lobby preset requests **Team Deathmatch**, **Old School**, unlimited stock score/time/lives, one stock round, no killcam or killstreaks, no team balancing and no friendly fire. Verify those settings in Game Setup before starting (the stock lobby may reset settings when it opens; correct any discrepancies manually until the pre-match regression is verified). Choose your starting map and set the lobby to invite-only using the available privacy options.
 5. Start the match with the host alone and verify the idle HUD. The host is a spectator and does not count as a player.
 6. Check the in-game HUD and, if available via Aurora or local FTP, open the newer of `_codxe/mods/myers4/io/status0.txt` and `status1.txt`.
 

@@ -96,6 +96,8 @@ def own_files(private_lobbies: bool = False) -> dict[str, bytes]:
         path.relative_to(source).as_posix(): lf(path.read_bytes())
         for path in sorted(source.rglob("*.gsc"))
     }
+    # CoD Xe r351 runs the root mod.cfg on activation, before the game starts.
+    files["mod.cfg"] = lf((source / "mod.cfg").read_bytes())
     cfg = lf((REPO / "mod" / "config" / "myers4.cfg").read_bytes())
     if private_lobbies:
         if cfg.count(b"allow_private_lobbies=0\n") != 1:
