@@ -7,19 +7,9 @@ pin=29a0f109b3f60900c6f557774c86d67a2a6596d0
 mkdir -p "$root" "$evidence"
 binary="$root/xenia_canary_netplay"
 if [[ ! -x "$binary" ]]; then
-  archive="$RUNNER_TEMP/netplay-upstream.zip"
-  # Exact public upstream Actions artifact; GitHub may reject the caller
-  # repository's restricted token for the external artifact download.
-  if curl -fsSL --retry 2 --max-time 120 \
-      -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
-      'https://api.github.com/repos/AdrianCassar/xenia-canary/actions/artifacts/17816617499/zip' \
-      -o "$archive"; then
-    echo "37be1cc0f5f82456c2cfa09653a6de2d12ec65833df142d5f453cb48ae359fb4  $archive" | sha256sum -c -
-    unzip -q "$archive" -d "$root"
-    echo "661ed9e80133c49f23c6f31b0de0801bd6be1c6fcd123db3889d947bfa4e3526  $binary" | sha256sum -c -
-    printf '%s\n' 'upstream-ci-artifact-17816617499' > "$root/source.txt"
-    chmod +x "$binary"
-  else
+  # The upstream static C++ runtime artifact initialized the plugin then
+  # aborted during pthread forced unwind (run 51991587186). Build the exact
+  # source pin with shared unwind/runtime as a targeted experiment.
     # Build the exact upstream source instead of relying on an expiring
     # artifact or asking for a cross-repository personal access token.
     src="$RUNNER_TEMP/netplay-source"
@@ -43,21 +33,24 @@ if [[ ! -x "$binary" ]]; then
       mkdir "$RUNNER_TEMP/vulkan-sdk"
       tar -xf "$RUNNER_TEMP/vulkan-sdk.tar.xz" -C "$RUNNER_TEMP/vulkan-sdk"
       export VULKAN_SDK="$(find "$RUNNER_TEMP/vulkan-sdk" -mindepth 1 -maxdepth 1 -type d | sort | head -1)/x86_64"
-      export PATH="$VULKAN_SDK/bin:$PATH" CC=clang-20 CXX=clang++-20 LDFLAGS='-static-libstdc++ -static-libgcc'
+      export PATH="$VULKAN_SDK/bin:$PATH" CC=clang-20 CXX=clang++-20 LDFLAGS='-shared-libgcc'
       git submodule update --init --depth=1 -j"$(getconf _NPROCESSORS_ONLN)" $(grep -oP '(?<=path = )(?!third_party/(?:DirectX(?:-Headers|ShaderCompiler)|xbyak_aarch64)).+' .gitmodules)
       git submodule status --recursive > "$evidence/submodules.txt"
       ./xenia-build.py build --config=Release
       install -m 0755 build/bin/Linux/Release/xenia_canary_netplay "$binary"
       cp LICENSE "$root/LICENSE"
     )
-    printf '%s\n' "source-build-$pin" > "$root/source.txt"
-  fi
+    printf '%s\n' "source-build-shared-cxx-unwind-$pin" > "$root/source.txt"
   sha256sum "$binary" | awk '{print $1}' > "$root/binary.sha256"
   printf '%s\n' "$pin" > "$root/source-commit.txt"
 fi
 test "$(cat "$root/source-commit.txt")" = "$pin"
 echo "$(cat "$root/binary.sha256")  $binary" | sha256sum -c -
 test -s "$root/LICENSE"
+# Fail closed rather than caching a repeat of the static-runtime artifact.
+ldd "$binary" | grep -F 'libgcc_s.so.1' > "$evidence/shared-unwind.txt"
+ldd "$binary" | grep -F 'libstdc++.so.6' >> "$evidence/shared-unwind.txt"
+test "$(cat "$root/source.txt")" = "source-build-shared-cxx-unwind-$pin"
 cp "$root/source.txt" "$root/source-commit.txt" "$root/binary.sha256" "$evidence/"
 file "$binary" | tee "$evidence/binary-format.txt"
 if [[ "${MYERS4_NETPLAY_ACQUIRE_ONLY:-0}" == 1 ]]; then exit 0; fi

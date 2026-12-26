@@ -300,10 +300,15 @@ try:
             return split_signin(path) and any(row_ocr(path, (x,y,x+145,y+36), t) == "join game"
                                              for t in (145,165,195))
         def signed_in(path, slot, profile):
-            x = 240 + 480 * (slot % 2)
-            y = 125 + 285 * (slot // 2)
-            text = ocr(path, (x/1280,y/720,(x+320)/1280,(y+125)/720))
-            return split_signin(path) and re.search(r"\b" + profile + r"\b", text) is not None and not join_prompt(path, slot)
+            # Joined profile panels move left relative to the unjoined Join Game
+            # prompts. Measured on genuine e97c86e guest screenshot.
+            x = 265 + 390 * (slot % 2)
+            y = 135 + 285 * (slot // 2)
+            name = any(row_ocr(path, (x,y,x+135,y+41), t) == profile
+                       for t in (195,220,165,145))
+            cont = any(row_ocr(path, (x+40,y+45,x+170,y+75), t) == "continue"
+                       for t in (165,195,145))
+            return split_signin(path) and name and cont and not join_prompt(path, slot)
         def local_join(slot, name, prefix):
             for attempt in range(5):
                 wait_frame(prefix + f"-prompt-{attempt}", None, 60,
@@ -333,7 +338,37 @@ try:
         require("SDL OnControllerDeviceAdded: Added at index 1" in (root / "xenia.log").read_text(errors="replace"),
                 "SDL assigned second physical-equivalent input device to slot 1")
         local_join(1, "myers4p2", "S02-second-profile-visible")
-        require(False, "Two local profiles visible; real match still required")
+        def both_signed_in(path):
+            return signed_in(path,0,"myers4") and signed_in(path,1,"myers4p2")
+        wait_frame("S03-two-profiles-ready", None, 60, image_predicate=both_signed_in)
+        wait_frame("S03-two-profiles-stable", None, 60, image_predicate=both_signed_in)
+        key("j",1.5,slot=0)
+        def split_setup(path):
+            return (any(row_ocr(path,(200,60,650,105),t) == "split screen setup" for t in (145,165,195))
+                    and any(row_ocr(path,(205,140,398,174),t) == "game setup" for t in (145,165,100))
+                    and any(row_ocr(path,(205,105,398,138),t) == "start match" for t in (145,165,100)))
+        def split_start(path):
+            return (split_setup(path) and green_pixels(path,(399,106,427,136)) >= 75
+                    and any(row_ocr(path,(269,586,437,617),t) == "team deathmatch" for t in (100,145,165)))
+        wait_frame("S03-split-match-setup", None, 120, image_predicate=split_setup, retry_if=both_signed_in)
+        wait_frame("S04-split-start-match", None, 60, image_predicate=split_start)
+        wait_frame("S04-split-start-match-stable", None, 60, image_predicate=split_start)
+        from guest_telemetry import GuestTelemetry
+        io_dir = Path(os.environ["GITHUB_WORKSPACE"]) / "fixture/game/_codxe/mods/myers4/io"
+        require(not any(io_dir.glob("status[01].txt")), "No stale guest status exists before split match start")
+        telemetry = GuestTelemetry(io_dir,evidence)
+        key("j",1.5,slot=0)
+        def solo_guest(path):
+            state=telemetry.poll()
+            if state:
+                record(guest_phase=state.phase, guest_map=state.map_id, guest_health=state.health,
+                       guest_status_sequence=state.sequence, humans=state.human_count, bots=state.bot_count)
+            text=ocr(path)
+            return bool(state and state.health == "ok" and state.human_count == 1 and state.bot_count == 1
+                        and state.phase in ("GRACE","HUNT","LAST_HUMAN")
+                        and "myers4" in text)
+        wait_frame("S04-split-solo-round", None, 240, image_predicate=solo_guest, retry_if=split_start)
+        require(False, "Actual solo round reached; remaining gameplay scenario assertions required")
     require(route == "system-link", "Known scenario route")
     select_main("System Link", "05-system-link-navigation", selected_frame)
     popup = wait_frame("05-system-link-lobby", None, seconds=150,

@@ -20,7 +20,7 @@ jobs:
       ((github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/xenia-myers4-scenarios')) ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/xenia-myers4-scenarios'))
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,7 +34,7 @@ jobs:
         id: native
         with:
           path: netplay-cache
-          key: xenia-netplay-linux-29a0f109b3f60900-v1
+          key: xenia-netplay-linux-29a0f109b3f60900-shared-unwind-v1
       - name: Verify or build pinned executable
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,7 +43,7 @@ jobs:
         if: steps.native.outputs.cache-hit != 'true'
         with:
           path: netplay-cache
-          key: xenia-netplay-linux-29a0f109b3f60900-v1
+          key: xenia-netplay-linux-29a0f109b3f60900-shared-unwind-v1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
