@@ -123,7 +123,7 @@
     },
     {
       "id": "19-oldschool-pickups",
-      "expected": "Actual movement, sprint, pickups and no weapon ammunition",
+      "expected": "Actual movement, sprint, normal human-controlled weapon ammunition and pickups, knife-only AI",
       "screenshots": [
         "19-oldschool-pickups-*.png"
       ]

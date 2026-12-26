@@ -20,7 +20,7 @@ Real native Xenia Canary 9f27f98, CoD Xe r351, official pinned IW3 fastfiles, pr
 | 16 | Leave/rejoin | Hunter departure restart; solo bot; empty IDLE |
 | 17 | Map rotation | Actual map_loaded events and frames for fixed map sequence |
 | 18 | Controller command | Real restart/set-next-map ack and resulting map/HUD |
-| 19 | Old School and pickups | Movement, sprint, no ammo, HUD/telemetry |
+| 19 | Old School and pickups | Movement, sprint, human-controlled ammunition and pickups, knife-only AI, HUD/telemetry |
 | 20 | Recovery | Fresh boot and host_ready; no stale status used |
 
 Stock console interoperability, private Xbox LIVE sessions, real network outages and 72-hour physical-host soak remain hardware acceptance tests. Local emulator multiplayer is not assumed supported; if it is unavailable, document the blocker instead of injecting players or simulating success. Scope is extended on this draft PR as actual guest evidence is collected.
@@ -29,3 +29,5 @@ Stock console interoperability, private Xbox LIVE sessions, real network outages
 ## Parallel local-player route
 
 The System Link and split-screen jobs are distinct standard hosted-runner matrix jobs, with separate exact-candidate artifacts. The split-screen job uses a second real Linux virtual controller dynamically added to the emulator and checks the actual local join prompt before sending A from slot 1. The four pre-signed offline profiles do not by themselves prove any connected game players. No split-screen or local System Link result proves Xbox LIVE compatibility. Both jobs remain fail-closed until their real gameplay checkpoints are implemented and pass.
+
+The test fixture uses 60-second rounds, 8-second grace, one-second status sampling, and the fixed Backlot/Crash map pool. The production package is verified before these explicit configuration-only overrides, and the actual fixture config and its manifest checksums are archived. No player, phase, health or match state is injected. The merged lobby-preset and combat manifests are also required. The offline campaign checks the corresponding map rotation; the private-match-specific transition manifest and physical stock-client checkpoints remain separate hardware verification.

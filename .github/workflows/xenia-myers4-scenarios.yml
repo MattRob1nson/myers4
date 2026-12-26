@@ -236,6 +236,36 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash tests/visual/install-codxe.sh
+      - name: Apply deterministic test-only round settings
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCFG'
+          import hashlib
+          import json
+          from pathlib import Path
+          mod = Path("fixture/game/_codxe/mods/myers4")
+          cfg = mod / "config/myers4.cfg"
+          original = cfg.read_bytes()
+          values = dict(line.split("=", 1) for line in original.decode().splitlines())
+          overrides = dict(round_seconds="60", grace_seconds="8", status_interval="1",
+                           maps="mp_backlot,mp_crash", map_rotation="rotate")
+          assert all(key in values for key in overrides)
+          values.update(overrides)
+          cfg.write_text("".join(f"{key}={value}\n" for key,value in values.items()))
+          manifest = mod / "MANIFEST.sha256"
+          lines = manifest.read_text().splitlines()
+          assert sum(line.endswith("  config/myers4.cfg") for line in lines) == 1
+          digest = hashlib.sha256(cfg.read_bytes()).hexdigest()
+          manifest.write_text("".join((digest + "  config/myers4.cfg" if line.endswith("  config/myers4.cfg") else line) + "\n" for line in lines))
+          evidence = Path("evidence-linux")
+          (evidence / "scenario-config.txt").write_bytes(cfg.read_bytes())
+          (evidence / "scenario-config-provenance.json").write_text(json.dumps({
+              "original_sha256": hashlib.sha256(original).hexdigest(),
+              "fixture_sha256": digest, "overrides": overrides,
+              "fixture_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+          }, indent=2))
+          PYCFG
+          python3 mod/build/build_mod.py verify fixture/game/_codxe/mods/myers4
       - name: Save verified CoD Xe plugin and config (no game files)
         if: steps.codxe_plugin.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -377,4 +407,4 @@ jobs:
           /usr/bin/python3 tests/visual/scenarios/verify_visual_evidence_selftest.py
           /usr/bin/python3 tests/visual/scenarios/verify_visual_evidence.py \
             --artifacts verified-visual-evidence --sha "$CANDIDATE_SHA" \
-            --run-id "$RUN_ID" --manifests-json '["tests/visual/scenarios/campaign-required.json"]'
+            --run-id "$RUN_ID" --manifests-json '["tests/visual/scenarios/campaign-required.json","tests/visual/scenarios/06-real-status-crlf.json","tests/visual/scenarios/lobby-preset-on-mod-selection.json","tests/visual/scenarios/nonlethal-firearms-and-knife-finale.json"]'

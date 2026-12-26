@@ -21,6 +21,13 @@ pad_pid=''
 route="${MYERS4_CAMPAIGN_ROUTE:-system-link}"
 start=$SECONDS
 finish() {
+  if [[ "$status" != passed && -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+    # Capture native threads before teardown for a genuine guest stall.
+    ps -L -p "$pid" -o pid,tid,psr,pcpu,stat,wchan:32,comm > "$evidence/native-threads.txt" || true
+    sudo timeout --kill-after=5s 25s gdb --batch -p "$pid" \
+      -ex 'set pagination off' -ex 'set debuginfod enabled off' \
+      -ex 'thread apply all bt 12' -ex 'detach' > "$evidence/native-stall-backtrace.txt" 2>&1 || true
+  fi
   if [[ "$route" == system-link ]]; then
     sudo ip netns pids myers4-lan-host 2>/dev/null | xargs -r sudo kill 2>/dev/null || true
     sudo ip netns del myers4-lan-host 2>/dev/null || true
@@ -100,6 +107,8 @@ if [[ "$route" == system-link ]]; then
   test -n "$sdl"
   mkdir -p "$root/netplay-runtime"
   cp -L "$sdl" "$root/netplay-runtime/libSDL3.so.0"
+  # Start the exact binary directly; the saved PID is Xenia, not GDB.
+  # If it stalls, the EXIT trap records an actual native backtrace.
   sudo ip netns exec myers4-lan-host runuser -u "$(id -un)" -- env -i \
     HOME="$HOME" PATH="$PATH" DISPLAY="$DISPLAY" XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" \
     XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" GDK_BACKEND=x11 \
@@ -107,12 +116,6 @@ if [[ "$route" == system-link ]]; then
     LIBGL_ALWAYS_SOFTWARE=1 VK_ICD_FILENAMES="$VK_ICD_FILENAMES" VK_DRIVER_FILES="$VK_DRIVER_FILES" \
     LD_LIBRARY_PATH="$root/netplay-runtime" \
     bash -c 'ulimit -c 0; printf "%s\n" "$$" > "$1"; shift; exec "$@"' _ "$root/netplay.pid" \
-    gdb --batch --return-child-result \
-      -ex 'set pagination off' -ex 'set debuginfod enabled off' -ex 'set print thread-events off' \
-      -ex 'handle SIGSEGV nostop noprint pass' -ex 'handle SIGBUS nostop noprint pass' \
-      -ex 'handle SIGILL nostop noprint pass' -ex 'handle SIGFPE nostop noprint pass' \
-      -ex 'handle SIG34 SIG35 SIG36 nostop noprint pass' \
-      -ex 'run' -ex 'thread apply all bt 16' -ex 'info sharedlibrary' --args \
     "$netplay" "$game" --config="$root/xenia-canary.config.toml" --storage_root="$root" \
     --network_mode=1 --bind_interface=true --api_address=127.0.0.1:9/ --xstorage_backend=false --xhttp=false \
     --gpu=vulkan --vulkan_device=0 --apu=sdl --hid=sdl --keyboard_mode=0 --allow_plugins=true \

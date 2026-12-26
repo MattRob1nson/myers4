@@ -410,13 +410,52 @@ try:
             if not state or not released(state, prior):
                 return False
             # Release for a solo survivor immediately enters LAST_HUMAN.
-            text = row_ocr(path, (350,130,930,185), 165, scale=3, padding=10)
-            return text == "last human mike myers can now be knifed"
+            # Actual run 52010655024 frames -100 and -110 both visibly
+            # contained this entire banner, but the wide 165 crop read
+            # "pike". These tighter bounds and thresholds read it exactly.
+            return any(row_ocr(path, (373,140,910,170), t) ==
+                       "last human mike myers can now be knifed"
+                       for t in (195,235,165))
         release_frame = wait_frame("08-split-hunter-released", None, 1200,
                                    image_predicate=released_hud, capture_timeout=180, on_wait=telemetry.poll)
         record(assertion="08-grace-release", passed=True, screenshot=release_frame.name,
                match_id=prior.match_id, guest_status_sequence=telemetry.latest.sequence)
-        require(False, "Actual solo grace/release reached; remaining gameplay scenario assertions required")
+        # Leave the real survivor idle for the first round. Only accept a
+        # real outcome from the same match and its matching on-screen banner.
+        from engine_assertions import round_outcome, rotated
+        outcome_state = telemetry.wait(
+            lambda state: state.match_id == prior.match_id and state.phase == "ENDING"
+            and bool(telemetry.event("round_end", prior.match_id)),
+            "First actual solo round finished", seconds=1200)
+        ends = telemetry.event("round_end", prior.match_id)
+        require(len(ends) == 1, "Exactly one round_end for the first solo match")
+        event = ends[0].payload
+        if event["outcome"] == "hunter_win" and event["reason"] == "humans_eliminated":
+            outcome_id, banner = "10-myers-wins", "mike myers wins"
+            require(not any(p.alive and p.role == "human" for p in outcome_state.players),
+                    "No surviving human after hunter victory")
+        elif event["outcome"] == "humans_win" and event["reason"] == "time_expired":
+            outcome_id, banner = "12-round-timeout", "humans win"
+            require(round_outcome(telemetry, prior.match_id, "humans_win", "time_expired", 60, 61),
+                    "Exact 60-second fixture round timeout")
+        else:
+            raise RuntimeError(f"Unexpected first solo outcome: {event}")
+        def outcome_visible(path):
+            text = any(row_ocr(path, (400,140,880,170), t) == banner for t in (195,235,165))
+            state = telemetry.poll()
+            return (text and state is not None and state.match_id == prior.match_id
+                    and state.phase == "ENDING"
+                    and len(telemetry.event("round_end", prior.match_id)) == 1)
+        wait_frame(outcome_id, None, 240, image_predicate=outcome_visible,
+                   capture_timeout=120, on_wait=telemetry.poll)
+        def rotation_visible(path):
+            state = telemetry.poll()
+            return (state is not None and rotated(state, prior.boot_id, prior.match_id, "mp_crash", telemetry)
+                    and state.match_id != prior.match_id and grace(state, 1, "mp_crash")
+                    and solo_grace_hud(path))
+        wait_frame("17-map-rotation", None, 720, image_predicate=rotation_visible,
+                   capture_timeout=180, on_wait=telemetry.poll)
+        require(False, "Actual first solo outcome and rotation reached; other gameplay scenario assertions still required")
     require(route == "system-link", "Known scenario route")
     select_main("System Link", "05-system-link-navigation", selected_frame)
     popup = wait_frame("05-system-link-lobby", None, seconds=150,
