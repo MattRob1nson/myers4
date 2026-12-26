@@ -62,7 +62,7 @@ jobs:
           allow_game_relative_writes = true
           discord = false
           [APU]
-          apu = "xaudio2"
+          apu = "sdl"
           [HID]
           hid = "keyboard"
           [Profiles]
@@ -87,7 +87,7 @@ jobs:
             tu4_sha256 = (Get-FileHash $tu).Hash
             emulator = '9f27f98'
             renderer = 'D3D12 WARP RTV/DSV'
-            audio = 'xaudio2'
+            audio = 'SDL3 dummy (timed callbacks; no physical output)'
             input_driver = 'keyboard'
             profile_name = 'Myers4'
             offline_profile_xuid = 'E030000000000004'
@@ -145,11 +145,15 @@ jobs:
           $root = $env:XENIA_ROOT
           $log = Join-Path $root 'xenia.log'
           $screenDir = Join-Path $root 'screenshots'
+          # SDL3 dummy exposes a timed playback device on a runner with no audio hardware.
+          # Keep the same guest, profile, renderer and keyboard settings as attempt 5.
+          $env:SDL_AUDIO_DRIVER = 'dummy'
+          $env:SDL_AUDIO_DUMMY_TIMESCALE = '1.0'
           $start = Get-Date
           query session 2>&1 | Out-String | Set-Content evidence/windows-sessions.txt
           Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json | Set-Content evidence/video.json
           "Runner session: $((Get-Process -Id $PID).SessionId)" | Add-Content evidence/windows-sessions.txt
-          $p = Start-Process -FilePath $env:XENIA_EXE -WorkingDirectory $root -ArgumentList @('"' + $env:GAME_XEX + '"','--gpu=d3d12','--d3d12_adapter=-2','--apply_title_update=true','--allow_incompatible_title_update=false','--apu=xaudio2','--hid=keyboard','--flush_log=true','--log_level=2','--render_target_path_d3d12=rtv') -PassThru
+          $p = Start-Process -FilePath $env:XENIA_EXE -WorkingDirectory $root -ArgumentList @('"' + $env:GAME_XEX + '"','--gpu=d3d12','--d3d12_adapter=-2','--apply_title_update=true','--allow_incompatible_title_update=false','--apu=sdl','--hid=keyboard','--flush_log=true','--log_level=2','--render_target_path_d3d12=rtv') -PassThru
           $status = 'failed'
           $reason = 'No validated checkpoint'
           $patch = $false
@@ -172,6 +176,7 @@ jobs:
               $l = if (Test-Path $log) { (Get-Content $log -TotalCount 2000 -ErrorAction SilentlyContinue) -join "`n" } else { '' }
               if ($l -match 'Skipping incompatible title update|Failed to apply title update|XEX patch application failed') { throw 'Xenia reported TU application failure' }
               $patch = $patch -or ($l -match 'XEX patch applied successfully.*new version: 0\.0\.4\.1')
+              if ($l -match 'SDL_InitSubSystem\(SDL_INIT_AUDIO\) failed|SDL_OpenAudioDeviceStream\(\) failed|APU: SDL failed to create a driver') { throw 'SDL audio driver initialization failed' }
               $profileLogged = $profileLogged -or ($l -match 'Loaded Myers4 [(]GUID: E030000000000004[)] to slot 0')
               $gpu = $gpu -or ($l -match 'DXGI adapter:.*(WARP|Basic Render Driver)')
               $hwnd = $p.MainWindowHandle
