@@ -1,0 +1,139 @@
+name: Xenia CoD Xe integration
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: xenia-codxe-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  boot:
+    name: CoD Xe r351 Mods menu evidence
+    if: >-
+      github.event.repository.private &&
+      ((github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/xenia-codxe-integration')) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/xenia-codxe-integration'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Reclaim and verify hosted runner disk space before cache restore
+        run: |
+          set -euo pipefail
+          mkdir -p evidence-linux
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | tee evidence-linux/disk-before.txt
+          # These are preinstalled SDKs on the disposable GitHub-hosted VM.
+          # Neither Xenia nor the test uses them. Never delete the fixture,
+          # checkout, or the general tool cache (Python is still needed).
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get clean
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | tee evidence-linux/disk-after-cleanup.txt
+      - name: Install CPU Vulkan and virtual X11 display dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p evidence-linux
+          sudo apt-get update -qq
+          sudo apt-get install -y mesa-vulkan-drivers vulkan-tools xvfb xauth xdotool python3-pil tesseract-ocr tesseract-ocr-eng libgtk-3-0t64 libx11-xcb1
+          dpkg-query -W mesa-vulkan-drivers vulkan-tools xvfb xdotool python3-pil tesseract-ocr tesseract-ocr-eng libgtk-3-0t64 > evidence-linux/dependencies.txt
+          uname -a > evidence-linux/runner.txt
+      - name: Verify available space for compressed and extracted cache
+        run: |
+          set -euo pipefail
+          sudo apt-get clean
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | tee evidence-linux/disk-before-restore.txt
+          # Cache restore can temporarily require both the 6.52 GB archive
+          # and 6.94 GB extracted data, plus emulator and shader cache.
+          # Require at least 18 GiB free before starting the restore.
+          for dir in "$GITHUB_WORKSPACE" "$RUNNER_TEMP"; do
+            available=$(df -B1 --output=avail "$dir" | tail -1 | tr -d ' ')
+            if (( available < 18 * 1024 * 1024 * 1024 )); then
+              echo "::error::Insufficient disk space for fixture restore in $dir: $available bytes"
+              exit 1
+            fi
+          done
+      - name: Restore exact prepared private fixture
+        uses: actions/cache/restore@v4
+        with:
+          path: fixture
+          key: cod4-tu4-prepared-v1
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Record disk usage after fixture restore
+        if: always()
+        run: df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | tee evidence-linux/disk-after-restore.txt
+      - name: Prepare pinned native emulator, title update and offline profile
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/xenia-linux-guest"
+          mkdir -p "$root/content/0000000000000000/415607E6/000B0000"
+          archive="$root/xenia_canary_linux.AppImage"
+          curl --fail --location --retry 3 'https://github.com/xenia-canary/xenia-canary/releases/download/9f27f98/xenia_canary_linux.AppImage' -o "$archive"
+          echo "6fe3eec2fec791de14db7889a49774b641f9ccf4979bb33b188613fcbaba8fdf  $archive" | sha256sum -c -
+          chmod +x "$archive"
+          (cd "$root" && "$archive" --appimage-extract > /dev/null)
+          test -x "$root/squashfs-root/AppRun"
+          tu="fixture/tu/TU_10LC1V6_0000004000000.0000000000101"
+          cp "$tu" "$root/content/0000000000000000/415607E6/000B0000/"
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/xenia-canary/xenia-canary/9f27f98/src/xenia/kernel/xboxkrnl/xboxkrnl_crypt.cc' -o "$root/xenia-account-format.cc"
+          python3 tests/visual/create_offline_profile.py --content-root "$root/content" --crypt-source "$root/xenia-account-format.cc"
+          profile="$root/content/E030000000000004/FFFE07D1/00010000/E030000000000004/Account"
+          echo "802f8c7760b862f502c1a126b8562db27c8ff0dd6ce795e8e2703439e57882d9  $profile" | sha256sum -c -
+          cat > "$root/xenia-canary.config.toml" <<'TOML'
+          [GPU]
+          gpu = "vulkan"
+          [Vulkan]
+          vulkan_device = 0
+          [APU]
+          apu = "sdl"
+          [HID]
+          hid = "keyboard"
+          keyboard_mode = 1
+          [General]
+          discord = false
+          allow_plugins = true
+          apply_patches = true
+          allow_game_relative_writes = true
+          [Profiles]
+          logged_profile_slot_0_xuid = "E030000000000004"
+          [Kernel]
+          apply_title_update = true
+          allow_incompatible_title_update = false
+          [Logging]
+          log_level = 2
+          flush_log = true
+          TOML
+          python3 - "$profile" "$tu" <<'PY'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          def sha(p):
+              with open(p, "rb") as f:
+                  return hashlib.file_digest(f, "sha256").hexdigest()
+          data = dict(scenario="02-codxe-mods-menu", commit=__import__("subprocess").check_output(["git","rev-parse","HEAD"],text=True).strip(),
+                      run_id=os.environ["GITHUB_RUN_ID"], fixture="cod4-tu4-prepared-v1",
+                      emulator="9f27f98", renderer="native Vulkan Mesa lavapipe",
+                      audio="SDL3 timed dummy", input_driver="keyboard",
+                      profile_name="Myers4", offline_profile_xuid="E030000000000004",
+                      profile_sha256=sha(sys.argv[1]), tu4_sha256=sha(sys.argv[2]),
+                      default_mp_sha256=sha("fixture/game/default_mp.xex"),
+                      manifest_sha256=sha("fixture/manifest.sha256"),
+                      input="launch default_mp.xex with CoD Xe r351; F12 guest screenshot",
+                      checkpoint="TU4 patch, local profile, plugin-loader success and OCR-confirmed Mods menu")
+          Path("evidence-linux/scenario.json").write_text(json.dumps(data, indent=2))
+          PY
+      - name: Install pinned CoD Xe integration dependencies and build Myers4 from this commit
+        run: bash tests/visual/install-codxe.sh
+      - name: Run CoD Xe Mods menu integration scenario
+        run: xvfb-run -a -s '-screen 0 1280x900x24' bash tests/visual/xenia-codxe-menu.sh
+      - name: Upload private diagnostics and guest screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xenia-codxe-${{ github.event.pull_request.head.sha || github.sha }}
+          path: evidence-linux/
+          if-no-files-found: error
+          retention-days: 14
