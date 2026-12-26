@@ -106,7 +106,7 @@ if [[ "$route" == system-link ]]; then
     SDL_AUDIO_DRIVER=dummy SDL_AUDIO_DUMMY_TIMESCALE=1.0 SDL_JOYSTICK_HIDAPI=0 SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 \
     LIBGL_ALWAYS_SOFTWARE=1 VK_ICD_FILENAMES="$VK_ICD_FILENAMES" VK_DRIVER_FILES="$VK_DRIVER_FILES" \
     LD_LIBRARY_PATH="$root/netplay-runtime" \
-    bash -c 'ulimit -c 0; printf "%s\n" "$" > "$1"; shift; exec "$@"' _ "$root/netplay.pid" \
+    bash -c 'ulimit -c 0; printf "%s\n" "$$" > "$1"; shift; exec "$@"' _ "$root/netplay.pid" \
     gdb --batch --return-child-result \
       -ex 'set pagination off' -ex 'set debuginfod enabled off' -ex 'set print thread-events off' \
       -ex 'handle SIGSEGV nostop noprint pass' -ex 'handle SIGBUS nostop noprint pass' \
@@ -123,6 +123,7 @@ if [[ "$route" == system-link ]]; then
   done
   if [[ ! -s "$root/netplay.pid" ]]; then reason='Netplay guest process did not start'; exit 1; fi
   pid=$(cat "$root/netplay.pid")
+  if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]]; then reason="Invalid Netplay supervisor PID: $pid"; exit 1; fi
 else
   "$APPDIR/AppRun" "$game" --storage_root="$root" --gpu=vulkan --vulkan_device=0 --apu=sdl --hid=sdl --keyboard_mode=0 --allow_plugins=true --apply_patches=true --apply_title_update=true --allow_incompatible_title_update=false --flush_log=true --log_level=2 --log_file="$log" > "$evidence/console.log" 2>&1 &
   pid=$!
@@ -195,3 +196,4 @@ else
   reason='CoD Xe plugin loaded, but Mods menu was not verified on two guest frames'
 fi
 exit 1
+
