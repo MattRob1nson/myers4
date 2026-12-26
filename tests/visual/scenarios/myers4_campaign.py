@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import socket
 import sys
 import time
 from pathlib import Path
@@ -25,18 +26,29 @@ def record(**data):
     with journal.open("a") as f:
         f.write(json.dumps(data, sort_keys=True) + "\n")
 
-def key(k, duration=None):
-    # Software-rendered guest may poll input far slower than 60Hz.
-    # Use a sustained edge and confirm progress in the following frame.
+def pad_request(slot, action, **values):
     os.kill(pid, 0)
-    subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
-    subprocess.run(["xdotool", "keydown", "--clearmodifiers", k], check=True)
-    try:
-        time.sleep(duration if duration is not None else (1.1 if k in ("n", "h", "s", "w") else .8))
-    finally:
-        subprocess.run(["xdotool", "keyup", k], check=True)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(15)
+        conn.connect(str(root / "pads.sock"))
+        stream = conn.makefile("rwb")
+        stream.write(json.dumps(dict(slot=slot, action=action, **values)).encode() + b"\n")
+        stream.flush()
+        reply = json.loads(stream.readline(4096))
+    record(slot=slot, action=action, values=values, result=reply)
+    require(reply.get("ok"), "Virtual pad request succeeded")
+    return reply
+
+def key(k, duration=None, slot=0):
+    # Normal guest controller events; longer presses remain necessary
+    # on the software-rendered CI guest, with visual confirmation.
+    dt = duration if duration is not None else (.7 if k in ("n","h","s","w") else .6)
+    if k in ("s","w"):
+        pad_request(slot,"move",axes={"LY":32767 if k == "s" else -32768},duration=dt)
+    else:
+        button = {"n":"DOWN","h":"UP","j":"A","b":"B","x":"START","z":"BACK"}[k]
+        pad_request(slot,"press",button=button,duration=dt)
     time.sleep(.65)
-    record(input=k, duration=duration if duration is not None else (1.1 if k in ("n", "h", "s", "w") else .8))
 
 def shot(name):
     global last_request
@@ -116,21 +128,19 @@ def green_pixels(path, box):
                    if g > r+20 and g > b+20 and g > 80)
 
 def selected_label(path, selected):
-    # The selected white text and green A icon confuse full-column OCR.
-    # Isolate only the text on the confirmed highlighted row, preserving
-    # the unmodified guest screenshot as evidence.
-    with Image.open(path) as im:
-        gray = im.convert("L").resize((1280, 720))
-        y = ys[selected]
-        line = gray.crop((230, y-18, 399, y+18))
-        line = ImageOps.invert(line.point(lambda v: 255 if v > 165 else 0))
-        line = ImageOps.expand(line.resize((line.width*4, line.height*4)), border=12, fill=255)
-        buf = io.BytesIO()
-        line.save(buf, format="PNG")
-    text = subprocess.run(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "7"],
-                          input=buf.getvalue(), capture_output=True, timeout=15, check=True).stdout.decode().strip()
-    record(selected_text=text, row=rows[selected])
-    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+    # Exact same row and green marker; vary only OCR threshold to handle
+    # animated background behind the translucent menu, never accept a typo.
+    y = ys[selected]
+    expected = rows[selected].lower()
+    readings = []
+    for threshold in (145,165,195,100):
+        text = row_ocr(path, (230,y-18,399,y+18), threshold)
+        readings.append(text)
+        if text == expected:
+            record(selected_text=text, row=rows[selected], threshold=threshold)
+            return text
+    record(row=rows[selected], selected_text_alternatives=readings)
+    return ""
 
 def select_main(label, prefix, initial=None):
     previous = -1
@@ -144,7 +154,10 @@ def select_main(label, prefix, initial=None):
         selected = highlight(path)
         require(selected >= 0, "Unique green A marker identifies main-menu selection")
         if rows[selected] == label:
-            require(selected_label(path, selected) == label.lower(), "Highlighted target row OCR matches " + label)
+            if selected_label(path, selected) != label.lower():
+                record(ocr_retry=label, screenshot=path.name)
+                continue  # fresh guest frame; never confirm an unverified label
+            require(True, "Highlighted target row OCR matches " + label)
             require(label != "Xbox LIVE", "Never activate Xbox LIVE")
             key("j")
             return
@@ -188,6 +201,7 @@ try:
                 and "[codxe][IW3][ModList] Activating mods/myers4" in log
                 and "[codxe][IW3][FastFiles] Mod zone reload complete" in log)
     selected_frame = wait_frame("04-myers4-selected", None, 150, image_predicate=active)
+    require("Patcher: Applying patch for: Call of Duty 4: Modern Warfare(415607E6) - Enable COD4 Systemlink" in (root / "xenia.log").read_text(errors="replace"), "Pinned offline System Link patch applied")
     select_main("System Link", "05-system-link-navigation", selected_frame)
     wait_frame("05-system-link-lobby", lambda t: "system link" in t and ("create game" in t or "join game" in t or "host game" in t), retry_selected="System Link")
     require(False, "Local lobby reached; further lobby and gameplay checkpoints still require implementation from actual guest evidence")

@@ -16,6 +16,7 @@ plugin=false
 menu=false
 capture=''
 pid=''
+pad_pid=''
 start=$SECONDS
 finish() {
   if [[ -n "$pid" ]]; then
@@ -24,10 +25,15 @@ finish() {
     kill -KILL "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   fi
+  if [[ -n "$pad_pid" ]]; then
+    kill "$pad_pid" 2>/dev/null || true
+    wait "$pad_pid" 2>/dev/null || true
+  fi
   if [[ -f "$log" ]]; then
     head -n 4000 "$log" > "$evidence/xenia-startup.log" || true
     tail -n 3000 "$log" > "$evidence/xenia-tail.log" || true
     grep -iE 'Plugin Loader:|XEX patch applied|Module Hash:|codxe|fatal|fastfile' "$log" | head -n 1000 > "$evidence/integration-log.txt" || true
+    grep -iE "SDL OnControllerDeviceAdded|SDL Controller |SDL OnControllerDeviceRemoved|Loaded Myers4" "$log" > "$evidence/controller-slots.log" || true
   fi
   python3 - "$evidence/result.json" "$status" "$reason" "$patch" "$profile" "$gpu" "$plugin" "$menu" "$capture" "$commit" "$((SECONDS-start))" <<'PY'
 import json, sys
@@ -52,7 +58,17 @@ export VK_DRIVER_FILES="${icds[0]}" VK_ICD_FILENAMES="${icds[0]}"
 vulkaninfo --summary > "$evidence/vulkaninfo.txt" 2>&1
 if ! grep -qiE 'llvmpipe|lavapipe' "$evidence/vulkaninfo.txt"; then reason='Software Vulkan device not verified'; exit 1; fi
 cd "$root"
-"$APPDIR/AppRun" "$game" --storage_root="$root" --gpu=vulkan --vulkan_device=0 --apu=sdl --hid=keyboard --keyboard_mode=1 --allow_plugins=true --apply_patches=true --apply_title_update=true --allow_incompatible_title_update=false --flush_log=true --log_level=2 --log_file="$log" > "$evidence/console.log" 2>&1 &
+# The separately verified hosted uinput capability produces real Linux devices.
+export SDL_JOYSTICK_HIDAPI=0 SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
+/usr/bin/python3 "$GITHUB_WORKSPACE/tests/visual/scenarios/virtual_pad.py" --socket "$root/pads.sock" --count 1 > "$evidence/virtual-pads.log" 2>&1 &
+pad_pid=$!
+for i in $(seq 1 60); do
+  [[ -S "$root/pads.sock" ]] && break
+  if ! kill -0 "$pad_pid" 2>/dev/null; then reason='Virtual controller broker exited'; exit 1; fi
+  sleep .2
+done
+if [[ ! -S "$root/pads.sock" ]]; then reason='Virtual controller broker not ready'; exit 1; fi
+"$APPDIR/AppRun" "$game" --storage_root="$root" --gpu=vulkan --vulkan_device=0 --apu=sdl --hid=sdl --keyboard_mode=0 --allow_plugins=true --apply_patches=true --apply_title_update=true --allow_incompatible_title_update=false --flush_log=true --log_level=2 --log_file="$log" > "$evidence/console.log" 2>&1 &
 pid=$!
 printf 'elapsed,pid,window,patch,profile,gpu,plugin,menu\n' > "$evidence/process.csv"
 last_capture=-30
@@ -103,6 +119,7 @@ PYFRAME
           cp "$png" "$evidence/02-codxe-mods-menu.png"
           capture=02-codxe-mods-menu.png
           menu=true
+          if ! grep -q 'SDL OnControllerDeviceAdded: Added at index 0' "$log"; then reason='SDL did not assign virtual controller to slot 0'; exit 1; fi
           reason='Scenario campaign did not complete'
           /usr/bin/python3 "$GITHUB_WORKSPACE/tests/visual/scenarios/myers4_campaign.py" "$root" "$evidence" "$window" "$pid"
           status=passed

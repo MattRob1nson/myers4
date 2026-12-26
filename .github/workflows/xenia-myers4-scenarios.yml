@@ -80,7 +80,7 @@ jobs:
           tu="fixture/tu/TU_10LC1V6_0000004000000.0000000000101"
           cp "$tu" "$root/content/0000000000000000/415607E6/000B0000/"
           curl --fail --location --retry 3 'https://raw.githubusercontent.com/xenia-canary/xenia-canary/9f27f98/src/xenia/kernel/xboxkrnl/xboxkrnl_crypt.cc' -o "$root/xenia-account-format.cc"
-          python3 tests/visual/create_offline_profile.py --content-root "$root/content" --crypt-source "$root/xenia-account-format.cc"
+          python3 tests/visual/create_offline_profile.py --content-root "$root/content" --crypt-source "$root/xenia-account-format.cc" --players 4
           profile="$root/content/E030000000000004/FFFE07D1/00010000/E030000000000004/Account"
           echo "802f8c7760b862f502c1a126b8562db27c8ff0dd6ce795e8e2703439e57882d9  $profile" | sha256sum -c -
           cat > "$root/xenia-canary.config.toml" <<'TOML'
@@ -91,8 +91,8 @@ jobs:
           [APU]
           apu = "sdl"
           [HID]
-          hid = "keyboard"
-          keyboard_mode = 1
+          hid = "sdl"
+          keyboard_mode = 0
           [HID.Key]
           keybind_a = "J"
           keybind_b = "B"
@@ -105,6 +105,9 @@ jobs:
           allow_game_relative_writes = true
           [Profiles]
           logged_profile_slot_0_xuid = "E030000000000004"
+          logged_profile_slot_1_xuid = "E030000000000005"
+          logged_profile_slot_2_xuid = "E030000000000006"
+          logged_profile_slot_3_xuid = "E030000000000007"
           [Kernel]
           apply_title_update = true
           allow_incompatible_title_update = false
@@ -121,7 +124,7 @@ jobs:
           data = dict(scenario="myers4-scenario-campaign", commit=__import__("subprocess").check_output(["git","rev-parse","HEAD"],text=True).strip(),
                       run_id=os.environ["GITHUB_RUN_ID"], fixture="cod4-tu4-prepared-v1",
                       emulator="9f27f98", renderer="native Vulkan Mesa lavapipe",
-                      audio="SDL3 timed dummy", input_driver="keyboard",
+                      audio="SDL3 timed dummy", input_driver="SDL3 virtual gamepads",
                       profile_name="Myers4", offline_profile_xuid="E030000000000004",
                       profile_sha256=sha(sys.argv[1]), tu4_sha256=sha(sys.argv[2]),
                       default_mp_sha256=sha("fixture/game/default_mp.xex"),
@@ -204,6 +207,15 @@ jobs:
         run: bash tests/visual/install-codxe.sh
       - name: Install pinned upstream offline System Link host patch only
         run: bash tests/visual/install-systemlink.sh
+      - name: Prepare normal Linux virtual controller input
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y python3-evdev
+          if [[ ! -c /dev/uinput ]]; then sudo modprobe uinput; fi
+          test -c /dev/uinput
+          sudo chmod a+rw /dev/uinput
+          printf '%s\n' 'SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Myers4 CI Controller *", MODE="0666"' | sudo tee /etc/udev/rules.d/99-myers4-ci-input.rules
+          sudo udevadm control --reload-rules
       - name: Run Myers4 scenario campaign
         run: xvfb-run -a -s '-screen 0 1280x900x24' bash tests/visual/xenia-myers4-scenarios.sh
       - name: Upload private diagnostics and guest screenshots
