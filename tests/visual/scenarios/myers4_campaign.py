@@ -53,6 +53,9 @@ def key(k, duration=None, slot=0):
     # Give the guest time to drain SDL and menu repeat state after key-up.
     time.sleep(1.65)
 
+class FrameTimeout(RuntimeError):
+    pass
+
 def shot(name, timeout=40, on_wait=None):
     global last_request
     os.kill(pid, 0)
@@ -88,7 +91,7 @@ def shot(name, timeout=40, on_wait=None):
                    sha256=hashlib.sha256(destination.read_bytes()).hexdigest())
             return destination
         time.sleep(.25)
-    raise RuntimeError("No fresh guest framebuffer for " + name)
+    raise FrameTimeout("No fresh guest framebuffer for " + name)
 
 def ocr(path, crop=None):
     with Image.open(path) as im:
@@ -118,18 +121,28 @@ def highlight(path):
     record(highlight_pixels=counts)
     return counts.index(max(counts)) if max(counts) >= 75 and sum(c >= 75 for c in counts) == 1 else -1
 
-def row_ocr(path, box, threshold=165):
+def row_ocr(path, box, threshold=165, scale=4, padding=12):
     with Image.open(path) as im:
         gray = im.convert("L").resize((1280, 720))
         line = gray.crop(box)
         line = ImageOps.invert(line.point(lambda v: 255 if v > threshold else 0))
-        line = ImageOps.expand(line.resize((line.width*4, line.height*4)), border=12, fill=255)
+        line = ImageOps.expand(line.resize((line.width*scale, line.height*scale)), border=padding, fill=255)
         buf = io.BytesIO()
         line.save(buf, format="PNG")
     text = subprocess.run(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "7"],
                           input=buf.getvalue(), capture_output=True, timeout=15, check=True).stdout.decode().strip()
     record(row_ocr=text, crop=box, screenshot=path.name)
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+def solo_grace_hud(path):
+    # In gameplay the full-screen OCR is overwhelmed by world textures.
+    # The top split-screen panel has the server HUD, with exact text in
+    # two independent crops. Calibrated on genuine run 52000525167
+    # S04-split-solo-round-10 through -15, NOT menu/loading frames.
+    title = row_ocr(path, (575,55,705,105), 235, scale=3, padding=10)
+    banner = row_ocr(path, (465,130,815,185), 165, scale=3, padding=10)
+    return title == "myers4" and banner == "mike myers is released in"
+
 
 def green_pixels(path, box):
     with Image.open(path) as im:
@@ -255,9 +268,15 @@ def wait_frame(prefix, predicate, seconds=90, image_predicate=None, retry_select
     retries = 0
     last_retry = 0.0
     while time.monotonic() < end:
-        path = shot(f"{prefix}-{attempt:02}", timeout=min(capture_timeout,max(1,end-time.monotonic())), on_wait=on_wait)
-        text = ocr(path)
-        if (image_predicate(path) if image_predicate is not None else predicate(text)):
+        try:
+            path = shot(f"{prefix}-{attempt:02}", timeout=min(capture_timeout,max(1,end-time.monotonic())), on_wait=on_wait)
+        except FrameTimeout as error:
+            if on_wait is None:
+                raise
+            record(frame_timeout=str(error), checkpoint_pending=prefix)
+            attempt += 1
+            continue
+        if (image_predicate(path) if image_predicate is not None else predicate(ocr(path))):
             record(assertion=prefix, passed=True, screenshot=path.name)
             return path
         if retries < 6 and time.monotonic() - last_retry >= 5:
@@ -369,13 +388,35 @@ try:
             if state:
                 record(guest_phase=state.phase, guest_map=state.map_id, guest_health=state.health,
                        guest_status_sequence=state.sequence, humans=state.human_count, bots=state.bot_count)
-            text=ocr(path)
-            return bool(state and state.health == "ok" and state.human_count == 1 and state.bot_count == 1
-                        and state.phase in ("GRACE","HUNT","LAST_HUMAN")
-                        and "myers4" in text)
-        wait_frame("S04-split-solo-round", None, 420, image_predicate=solo_guest, retry_if=split_start,
-                   capture_timeout=180, on_wait=telemetry.poll)
-        require(False, "Actual solo round reached; remaining gameplay scenario assertions required")
+            if not state or not grace(state, 1, "mp_backlot"):
+                return False
+            if not telemetry.event("round_start", state.match_id, map_id="mp_backlot", human_count=1, bot_count=1):
+                return False
+            if not any(p.name == "Myers4P2" and p.role == "human" and p.alive and not p.is_bot for p in state.players):
+                return False
+            return solo_grace_hud(path)
+        from engine_assertions import grace, released
+        solo_frame = wait_frame("S04-split-solo-round", None, 720, image_predicate=solo_guest, retry_if=lambda p: telemetry.latest is None and split_start(p),
+                                capture_timeout=180, on_wait=telemetry.poll)
+        prior = telemetry.latest
+        record(assertion="07-solo-survivor-and-ai-hunter", passed=True, screenshot=solo_frame.name,
+               match_id=prior.match_id, guest_status_sequence=prior.sequence)
+        raw_records = [p for p in evidence.glob("status-*.txt") if b"\r\n" in p.read_bytes()]
+        require(len(raw_records) >= 2, "At least two complete genuine CRLF guest status records")
+        record(assertion="06-real-status-crlf", passed=True, screenshot=solo_frame.name,
+               actual_raw_status_files=sorted(p.name for p in raw_records), boot_id=prior.boot_id, map_id=prior.map_id)
+        def released_hud(path):
+            state = telemetry.poll()
+            if not state or not released(state, prior):
+                return False
+            # Release for a solo survivor immediately enters LAST_HUMAN.
+            text = row_ocr(path, (350,130,930,185), 165, scale=3, padding=10)
+            return text == "last human mike myers can now be knifed"
+        release_frame = wait_frame("08-split-hunter-released", None, 1200,
+                                   image_predicate=released_hud, capture_timeout=180, on_wait=telemetry.poll)
+        record(assertion="08-grace-release", passed=True, screenshot=release_frame.name,
+               match_id=prior.match_id, guest_status_sequence=telemetry.latest.sequence)
+        require(False, "Actual solo grace/release reached; remaining gameplay scenario assertions required")
     require(route == "system-link", "Known scenario route")
     select_main("System Link", "05-system-link-navigation", selected_frame)
     popup = wait_frame("05-system-link-lobby", None, seconds=150,
@@ -424,3 +465,4 @@ try:
 except Exception as error:
     record(error=str(error))
     raise
+
