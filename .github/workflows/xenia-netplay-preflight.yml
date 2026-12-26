@@ -29,7 +29,7 @@ jobs:
       - name: Install runtime dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y xvfb xauth libgtk-3-0 libx11-xcb1 libvulkan1 mesa-vulkan-drivers libasound2 libpulse0 libpipewire-0.3-0 libudev1
+          sudo apt-get install -y xvfb xauth xdotool iproute2 iputils-ping libgtk-3-0 libx11-xcb1 libvulkan1 mesa-vulkan-drivers libasound2 libpulse0 libpipewire-0.3-0 libudev1
       - uses: actions/cache/restore@v4
         id: native
         with:

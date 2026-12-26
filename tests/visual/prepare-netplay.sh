@@ -68,13 +68,57 @@ chmod +x "$appimage"
 (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract >/dev/null)
 sdl=$(find "$RUNNER_TEMP/squashfs-root" -name 'libSDL3.so.0' | head -1)
 test -n "$sdl"
-export LD_LIBRARY_PATH="$(dirname "$sdl"):${LD_LIBRARY_PATH:-}"
+# Do not replace host GTK/glib with the unrelated AppImage's copies.
+mkdir -p "$RUNNER_TEMP/netplay-runtime"
+cp -L "$sdl" "$RUNNER_TEMP/netplay-runtime/libSDL3.so.0"
+export LD_LIBRARY_PATH="$RUNNER_TEMP/netplay-runtime:${LD_LIBRARY_PATH:-}"
 ldd "$binary" | tee "$evidence/ldd.txt"
 if grep -q 'not found' "$evidence/ldd.txt"; then exit 1; fi
-# Check actual executable capability, not just a file name. No title starts
-# and no network session is opened in this preflight.
+# --help is not a CLI on this build: it opens the window. Verify the
+# executable really launches and stays alive with no title and explicit offline mode.
+strings "$binary" | grep -xE 'network_mode|allow_plugins|apply_title_update|api_address' | sort -u > "$evidence/flags.txt"
+for flag in network_mode allow_plugins apply_title_update api_address; do
+  grep -qx "$flag" "$evidence/flags.txt"
+done
 export SDL_AUDIO_DRIVER=dummy
-timeout 30s xvfb-run -a "$binary" --help > "$evidence/help.txt" 2>&1
-grep -q 'network_mode' "$evidence/help.txt"
-grep -q 'allow_plugins' "$evidence/help.txt"
-printf '%s\n' 'Pinned native Linux netplay executable and CLI capability only; no CoD4, no LAN session, no Xbox LIVE test.' >> "$GITHUB_STEP_SUMMARY"
+mkdir -p "$RUNNER_TEMP/netplay-empty"
+timeout 45s xvfb-run -a bash -s -- "$binary" "$evidence" "$RUNNER_TEMP/netplay-empty" <<'LAUNCH'
+set -euo pipefail
+binary=$1; evidence=$2; storage=$3
+"$binary" --network_mode=0 --api_address=127.0.0.1:9/ --storage_root="$storage" --log_file="$evidence/netplay.log" > "$evidence/console.txt" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+for i in $(seq 1 30); do
+  kill -0 "$pid"
+  window=$(xdotool search --onlyvisible --name 'Xenia' 2>/dev/null | head -1 || true)
+  if [[ -n "$window" ]]; then
+    xdotool getwindowname "$window" | tee "$evidence/window-title.txt"
+    exit 0
+  fi
+  sleep 1
+done
+exit 1
+LAUNCH
+# Verify independent isolated local LAN peers on the hosted VM without any
+# default route. This is infrastructure evidence, not a CoD4 network session.
+cleanup() {
+  sudo ip netns del myers4-preflight-a 2>/dev/null || true
+  sudo ip netns del myers4-preflight-b 2>/dev/null || true
+}
+trap cleanup EXIT
+sudo ip netns add myers4-preflight-a
+sudo ip netns add myers4-preflight-b
+sudo ip link add m4a type veth peer name m4b
+sudo ip link set m4a netns myers4-preflight-a
+sudo ip link set m4b netns myers4-preflight-b
+sudo ip -n myers4-preflight-a addr add 10.77.0.1/24 dev m4a
+sudo ip -n myers4-preflight-b addr add 10.77.0.2/24 dev m4b
+for pair in 'myers4-preflight-a m4a' 'myers4-preflight-b m4b'; do
+  read -r ns dev <<< "$pair"
+  sudo ip -n "$ns" link set lo up
+  sudo ip -n "$ns" link set "$dev" up
+  sudo ip -n "$ns" route | tee -a "$evidence/isolated-routes.txt"
+  test -z "$(sudo ip -n "$ns" route show default)"
+done
+sudo ip netns exec myers4-preflight-a ping -c 2 -W 2 10.77.0.2 | tee "$evidence/isolated-lan-ping.txt"
+printf '%s\n' 'Pinned native Netplay window launched offline; isolated hosted LAN peers verified. No CoD4 session or Xbox LIVE was tested.' >> "$GITHUB_STEP_SUMMARY"
