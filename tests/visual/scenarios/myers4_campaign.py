@@ -196,6 +196,28 @@ def mods_list(path):
             and any(row_ocr(path, (220,55,325,104), t) == "mods" for t in (100,145,165))
             and any(row_ocr(path, (456,126,548,170), t) == "myers4" for t in (145,100,165)))
 
+def popup_selection(path):
+    if not any(row_ocr(path, (565,306,722,348), t) == "system link" for t in (100,145,165)):
+        return None
+    choices = (("join game", (735,348,850,380), (851,351,879,379)),
+               ("create game", (735,380,850,410), (851,383,879,410)))
+    marked = [label for label, box, marker in choices if green_pixels(path, marker) >= 75
+              and any(row_ocr(path, box, t) == label for t in (100,145,165))]
+    return marked[0] if len(marked) == 1 else None
+
+def choose_create(initial):
+    for attempt in range(16):
+        path = initial if attempt == 0 else shot(f"06-create-navigation-{attempt:02}")
+        selected = popup_selection(path)
+        record(local_popup_selection=selected, screenshot=path.name)
+        if selected == "create game":
+            require(True, "System Link Create Game selected on exact verified popup")
+            key("j", 1.5)
+            return
+        if selected == "join game":
+            key("s" if attempt % 2 else "n", min(1.6, .85 + .12*attempt))
+    require(False, "Unable to highlight System Link Create Game")
+
 def wait_frame(prefix, predicate, seconds=90, image_predicate=None, retry_selected=None, retry_if=None):
     end = time.monotonic() + seconds
     attempt = 0
@@ -232,8 +254,14 @@ try:
     selected_frame = wait_frame("04-myers4-selected", None, 150, image_predicate=active, retry_if=mods_list)
     require("Patcher: Applying patch for: Call of Duty 4: Modern Warfare(415607E6) - Enable COD4 Systemlink" in (root / "xenia.log").read_text(errors="replace"), "Pinned offline System Link patch applied")
     select_main("System Link", "05-system-link-navigation", selected_frame)
-    wait_frame("05-system-link-lobby", lambda t: "system link" in t and ("create game" in t or "join game" in t or "host game" in t), seconds=150, retry_selected="System Link")
-    require(False, "Local lobby reached; further lobby and gameplay checkpoints still require implementation from actual guest evidence")
+    popup = wait_frame("05-system-link-lobby", None, seconds=150,
+                       image_predicate=lambda p: popup_selection(p) is not None,
+                       retry_selected="System Link")
+    choose_create(popup)
+    lobby = wait_frame("06-created-local-lobby", lambda t: "start game" in t and
+                       ("game setup" in t or "change map" in t or "game rules" in t),
+                       seconds=150, retry_if=lambda p: popup_selection(p) == "create game")
+    require(False, "Created local host lobby; awaiting actual map setup and Start Game checkpoints")
 except Exception as error:
     record(error=str(error))
     raise
