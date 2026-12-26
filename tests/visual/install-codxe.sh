@@ -12,7 +12,6 @@ mkdir -p "$plugin" "$root/patches" "$evidence"
 curl -fsSL --retry 3 'https://api.github.com/repos/michaeloliverx/codxe/releases/tags/r351' -o "$root/codxe-release.json"
 curl -fsSL --retry 3 'https://github.com/michaeloliverx/codxe/releases/download/r351/codxe.xex' -o "$plugin/codxe.xex"
 curl -fsSL --retry 3 "$raw/plugins/415607E6/plugins.toml" -o "$root/upstream-plugins.toml"
-curl -fsSL --retry 3 "$raw/patches/415607E6%20-%20Call%20of%20Duty%204%20Modern%20Warfare%20MP%20%28TU4%29.patch.toml" -o "$root/upstream-patch.toml"
 python3 - "$root" "$evidence" "$pin" <<'PY'
 import hashlib
 import json
@@ -30,6 +29,7 @@ binary = (plugin / "codxe.xex").read_bytes()
 assert binary[:4] == b"XEX2", "Not a XEX2 executable"
 assert len(binary) == asset["size"], "Release asset size mismatch"
 digest = hashlib.sha256(binary).hexdigest()
+assert digest == "c06148c3a6ec47f6836e1ca668df42d4dcabd4d1400783753747bc10dc44342f", "Pinned r351 plugin digest mismatch"
 if asset.get("digest"):
     assert asset["digest"] == "sha256:" + digest, "Release asset digest mismatch"
 
@@ -43,20 +43,15 @@ assert entry["file"] == "codxe.xex" and entry["is_enabled"]
     '[[plugin]]\nname = "CoD Xe r351"\nfile = "codxe.xex"\n'
     'hash = "F5F903E4F326EB10"\nis_enabled = true\n'
 )
-# Only the official memory expansion patch is relevant for this offline menu.
-# Do not apply the separate System Link networking patch in this scenario.
-patch = (root / "upstream-patch.toml").read_text()
-parsed = tomllib.loads(patch)
-assert parsed["hash"] == entry["hash"]
-assert parsed["patch"][0]["name"] == "Memory allocator expansion"
-sections = patch.split("[[patch]]")
-memory_patch = sections[0] + "[[patch]]" + sections[1]
-assert len(tomllib.loads(memory_patch)["patch"]) == 1
-(root / "patches/415607E6 - IW3 MP TU4.patch.toml").write_text(memory_patch)
+# Stock-menu test: no optional engine-memory or networking patch.
+# Run 51946746240 nearly exhausted the guest's 512 MiB physical heap
+# with memory expansion enabled (11 of 131072 pages free).
+# The patched title update (TU4) is still applied by Xenia separately.
+assert not any((root / "patches").glob("*.patch.toml")), "Unexpected game patches"
 (evidence / "codxe-provenance.json").write_text(json.dumps({
     "release": release["tag_name"], "source_commit": pin, "asset_id": asset["id"],
     "asset_sha256": digest, "upstream_digest": asset.get("digest"),
-    "module_hash": entry["hash"], "patch": "Memory allocator expansion only"
+    "module_hash": entry["hash"], "patch": "none (stock guest memory allocation; TU4 still applied)"
 }, indent=2))
 PY
 # Same build path and private-lobby setting as the release workflow.
