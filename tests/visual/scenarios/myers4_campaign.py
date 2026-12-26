@@ -97,17 +97,36 @@ def highlight(path):
     record(highlight_pixels=counts)
     return counts.index(max(counts)) if max(counts) >= 75 and sum(c >= 75 for c in counts) == 1 else -1
 
+def selected_label(path, selected):
+    # The selected white text and green A icon confuse full-column OCR.
+    # Isolate only the text on the confirmed highlighted row, preserving
+    # the unmodified guest screenshot as evidence.
+    with Image.open(path) as im:
+        gray = im.convert("L").resize((1280, 720))
+        y = ys[selected]
+        line = gray.crop((230, y-18, 399, y+18))
+        line = ImageOps.invert(line.point(lambda v: 255 if v > 165 else 0))
+        line = ImageOps.expand(line.resize((line.width*4, line.height*4)), border=12, fill=255)
+        buf = io.BytesIO()
+        line.save(buf, format="PNG")
+    text = subprocess.run(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "7"],
+                          input=buf.getvalue(), capture_output=True, timeout=15, check=True).stdout.decode().strip()
+    record(selected_text=text, row=rows[selected])
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
 def select_main(label, prefix, initial=None):
     previous = -1
     stalled = 0
     for i in range(18):
         path = initial if i == 0 and initial else shot(f"{prefix}-cursor-{i:02}")
         text = ocr(path, (.16,.42,.35,.77))
-        require("mods" in text and ("system link" in text or "split screen" in text),
-                "Main menu visible before navigation")
+        stock = ("xbox live", "split screen", "system link", "options", "single player")
+        require(sum(row in text for row in stock) >= 3,
+                "At least three independent stock menu labels are visible")
         selected = highlight(path)
         require(selected >= 0, "Unique green A marker identifies main-menu selection")
         if rows[selected] == label:
+            require(selected_label(path, selected) == label.lower(), "Highlighted target row OCR matches " + label)
             require(label != "Xbox LIVE", "Never activate Xbox LIVE")
             key("j")
             return
@@ -115,7 +134,8 @@ def select_main(label, prefix, initial=None):
         previous = selected
         down = selected < rows.index(label)
         # Try the normal left-stick input if the D-pad progress stalls.
-        key(("s" if down else "w") if stalled % 2 else ("n" if down else "h"))
+        key(("s" if down else "w") if stalled % 2 else ("n" if down else "h"),
+            .55 if abs(selected - rows.index(label)) == 1 else 1.1)
     raise RuntimeError("Failed to select " + label)
 
 def wait_frame(prefix, predicate, seconds=90):
