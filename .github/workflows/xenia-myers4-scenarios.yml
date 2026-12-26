@@ -214,8 +214,22 @@ jobs:
         with:
           path: codxe-fastfiles
           key: codxe-iw3-fastfiles-v0.1.0-required-v1
+      - name: Restore pinned public CoD Xe dependency
+        uses: actions/cache/restore@v4
+        id: codxe_plugin
+        with:
+          path: codxe-r351-cache
+          key: codxe-r351-c06148c3-985ccf05-v1
       - name: Install pinned CoD Xe integration dependencies and build Myers4 from this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash tests/visual/install-codxe.sh
+      - name: Save verified CoD Xe plugin and config (no game files)
+        if: steps.codxe_plugin.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: codxe-r351-cache
+          key: codxe-r351-c06148c3-985ccf05-v1
       - name: Restore pinned LAN-capable native Xenia Netplay
         if: matrix.route == 'system-link'
         uses: actions/cache/restore@v4
