@@ -14,8 +14,10 @@ from PIL import Image, ImageOps
 
 root, evidence, window, pid = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], int(sys.argv[4])
 journal = evidence / "campaign.jsonl"
-used = set((root / "screenshots").glob("*.png"))
+used = set((root / "screenshots").rglob("*.png"))
 last_request = time.monotonic()
+if not used:
+    raise RuntimeError("No prior guest screenshot found under " + str(root / "screenshots"))
 rows = ("Xbox LIVE", "Split Screen", "System Link", "Options", "Mods", "Single Player")
 ys = (329, 366, 403, 453, 489, 525)
 
@@ -40,7 +42,7 @@ def shot(name):
     # The established boot harness requests F12 at >=5-second intervals.
     # Reuse that cadence and retry the request until a unique PNG decodes.
     # A single key press can be lost whilst the previous capture is pending.
-    used.update((root / "screenshots").glob("*.png"))
+    used.update((root / "screenshots").rglob("*.png"))
     until = time.monotonic() + 40
     while time.monotonic() < until:
         if time.monotonic() - last_request >= 5:
@@ -48,7 +50,7 @@ def shot(name):
             subprocess.run(["xdotool", "key", "--clearmodifiers", "F12"], check=True)
             last_request = time.monotonic()
             record(capture_request=name, existing_files=len(used))
-        for candidate in sorted(set((root / "screenshots").glob("*.png")) - used):
+        for candidate in sorted(set((root / "screenshots").rglob("*.png")) - used):
             try:
                 with Image.open(candidate) as im:
                     im.load()
