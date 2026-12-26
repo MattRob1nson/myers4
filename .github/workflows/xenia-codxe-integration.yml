@@ -135,101 +135,25 @@ jobs:
         if: steps.fastfiles.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          python3 - <<'PY'
+          # The official CDN did not return the expected HTTP 206 range
+          # response in run 51948488555. Fetch the versioned mod package
+          # once, extract only the required zone entries, then delete it.
+          archive="$RUNNER_TEMP/codxe-iw3-fastfiles-v0.1.0.zip"
+          trap 'rm -f "$archive"' EXIT
+          available=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -1 | tr -d ' ')
+          test "$available" -ge $((10 * 1024 * 1024 * 1024))
+          curl --fail --location --retry 3 --max-time 300 --max-filesize 8589934592 \
+            'https://downloads.codxenon.dev/codxe-iw3-fastfiles-v0.1.0.zip' -o "$archive"
+          python3 - "$archive" <<'PY'
           import hashlib
-          import io
-          import re
-          import urllib.request
+          import sys
           import zipfile
-          from collections import OrderedDict
           from pathlib import Path, PurePosixPath
 
-          # Use HTTP range reads so we never download or extract the optional
-          # custom maps. The fixed official package is documented at
-          # https://codxenon.dev/guides/iw3/fastfiles/
-          url = "https://downloads.codxenon.dev/codxe-iw3-fastfiles-v0.1.0.zip"
           wanted = ("codxe_common_mp.ff", "codxe_ui_mp.ff")
-
-          class RemoteZip(io.RawIOBase):
-              block_size = 4 * 1024 * 1024
-
-              def __init__(self):
-                  self.pos = 0
-                  self.etag = None
-                  self.total = None
-                  self.blocks = OrderedDict()
-                  self.fetch(0, 0)
-
-              def fetch(self, start, end):
-                  headers = {"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity",
-                             "User-Agent": "Myers4-private-CI/1.0"}
-                  if self.etag:
-                      headers["If-Match"] = self.etag
-                  request = urllib.request.Request(url, headers=headers)
-                  with urllib.request.urlopen(request, timeout=90) as response:
-                      match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)",
-                                           response.headers.get("Content-Range", ""))
-                      if response.status != 206 or not match:
-                          raise RuntimeError("Official ZIP server did not support bounded HTTP range reads")
-                      first, last, total = map(int, match.groups())
-                      if (first, last) != (start, end) or (self.total is not None and total != self.total):
-                          raise RuntimeError("Unexpected ZIP range or archive size changed")
-                      if self.etag and response.headers.get("ETag") != self.etag:
-                          raise RuntimeError("ZIP changed while reading")
-                      self.total = total
-                      self.etag = response.headers.get("ETag")
-                      data = response.read(end - start + 2)
-                      if len(data) != end - start + 1:
-                          raise RuntimeError("Truncated ZIP range")
-                      return data
-
-              def readable(self):
-                  return True
-
-              def seekable(self):
-                  return True
-
-              def tell(self):
-                  return self.pos
-
-              def seek(self, offset, whence=io.SEEK_SET):
-                  if whence == io.SEEK_SET:
-                      target = offset
-                  elif whence == io.SEEK_CUR:
-                      target = self.pos + offset
-                  elif whence == io.SEEK_END:
-                      target = self.total + offset
-                  else:
-                      raise ValueError("Invalid seek origin")
-                  if target < 0:
-                      raise OSError("Negative seek")
-                  self.pos = target
-                  return target
-
-              def read(self, size=-1):
-                  remaining = max(0, self.total - self.pos)
-                  size = remaining if size < 0 else min(size, remaining)
-                  if size > 256 * 1024 * 1024:
-                      raise RuntimeError("Oversized ZIP read refused")
-                  chunks = []
-                  while size:
-                      offset = self.pos // self.block_size * self.block_size
-                      if offset not in self.blocks:
-                          self.blocks[offset] = self.fetch(offset, min(offset + self.block_size, self.total) - 1)
-                          if len(self.blocks) > 4:
-                              self.blocks.popitem(last=False)
-                      self.blocks.move_to_end(offset)
-                      block = self.blocks[offset]
-                      local = self.pos - offset
-                      count = min(size, len(block) - local)
-                      chunks.append(block[local:local + count])
-                      self.pos += count
-                      size -= count
-                  return b"".join(chunks)
-
           out = Path("codxe-fastfiles")
           out.mkdir(exist_ok=True)
-          with RemoteZip() as source, zipfile.ZipFile(source) as archive:
+          with zipfile.ZipFile(sys.argv[1]) as archive:
               for name in wanted:
                   members = [member for member in archive.infolist()
                              if PurePosixPath(member.filename).parts[-3:] == ("_codxe", "zone", name)]
