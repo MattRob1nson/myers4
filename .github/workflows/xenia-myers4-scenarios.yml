@@ -8,7 +8,8 @@ permissions:
   actions: read
 concurrency:
   group: xenia-scenarios-${{ github.ref }}
-  cancel-in-progress: true
+  # Let the preceding exact-commit run finish so its diagnostic evidence is retained.
+  cancel-in-progress: false
 jobs:
   boot:
     name: ${{ matrix.name }}
@@ -17,17 +18,26 @@ jobs:
       matrix:
         include:
           - route: system-link
-            name: Myers4 Netplay isolated LAN host campaign
+            name: Myers4 Netplay isolated LAN host IDLE
             artifact_suffix: ""
+          - route: system-link-peer
+            name: Myers4 Netplay independent LAN client campaign
+            artifact_suffix: "-system-link-peer"
           - route: split-screen
             name: Myers4 local split-screen player campaign
             artifact_suffix: "-split-screen"
+          - route: split-screen-two
+            name: Myers4 two eligible local humans
+            artifact_suffix: "-split-screen-two"
+          - route: split-screen-three
+            name: Myers4 three eligible local humans
+            artifact_suffix: "-split-screen-three"
     if: >-
       github.event.repository.private &&
       ((github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/xenia-myers4-scenarios')) ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.route == 'system-link' && 90 || 55 }}
+    timeout-minutes: ${{ startsWith(matrix.route, 'system-link') && 90 || 55 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -248,7 +258,7 @@ jobs:
           original = cfg.read_bytes()
           values = dict(line.split("=", 1) for line in original.decode().splitlines())
           overrides = dict(round_seconds="60", grace_seconds="8", status_interval="1",
-                           maps="mp_backlot,mp_crash", map_rotation="rotate")
+                           maps="mp_backlot,mp_crash", map_rotation="rotate", observe_gameplay="1")
           assert all(key in values for key in overrides)
           values.update(overrides)
           cfg.write_text("".join(f"{key}={value}\n" for key,value in values.items()))
@@ -273,14 +283,14 @@ jobs:
           path: codxe-r351-cache
           key: codxe-r351-c06148c3-985ccf05-v1
       - name: Restore pinned LAN-capable native Xenia Netplay
-        if: matrix.route == 'system-link'
+        if: startsWith(matrix.route, 'system-link')
         uses: actions/cache/restore@v4
         id: netplay
         with:
           path: netplay-cache
           key: xenia-netplay-linux-29a0f109b3f60900-shared-unwind-v1
       - name: Acquire and verify LAN-capable emulator and provenance
-        if: matrix.route == 'system-link'
+        if: startsWith(matrix.route, 'system-link')
         env:
           GH_TOKEN: ${{ github.token }}
           MYERS4_NETPLAY_ACQUIRE_ONLY: "1"
@@ -298,7 +308,7 @@ jobs:
           p.write_text(json.dumps(data,indent=2))
           PY
       - name: Save verified native Netplay emulator
-        if: matrix.route == 'system-link' && steps.netplay.outputs.cache-hit != 'true'
+        if: startsWith(matrix.route, 'system-link') && steps.netplay.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: netplay-cache
@@ -385,6 +395,7 @@ jobs:
   campaign-evidence:
     name: Verify complete in-engine scenario matrix
     needs: [boot, virtual-input]
+    if: ${{ always() && !cancelled() && needs.boot.result != 'skipped' && needs.virtual-input.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -407,4 +418,4 @@ jobs:
           /usr/bin/python3 tests/visual/scenarios/verify_visual_evidence_selftest.py
           /usr/bin/python3 tests/visual/scenarios/verify_visual_evidence.py \
             --artifacts verified-visual-evidence --sha "$CANDIDATE_SHA" \
-            --run-id "$RUN_ID" --manifests-json '["tests/visual/scenarios/campaign-required.json","tests/visual/scenarios/06-real-status-crlf.json","tests/visual/scenarios/lobby-preset-on-mod-selection.json","tests/visual/scenarios/nonlethal-firearms-and-knife-finale.json"]'
+            --run-id "$RUN_ID" --manifests-json '["tests/visual/scenarios/campaign-required.json","tests/visual/scenarios/06-real-status-crlf.json","tests/visual/scenarios/lobby-preset-on-mod-selection.json","tests/visual/scenarios/nonlethal-firearms-and-knife-finale.json","tests/visual/scenarios/guest-observation-spawn.json","tests/visual/scenarios/independent-lan-peer.json"]'

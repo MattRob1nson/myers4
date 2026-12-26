@@ -59,6 +59,8 @@ spawnAs( role )
 	self.m4_alive = true;
 	self.m4_slow_until = 0;
 	self.m4_speed_base = 1.0;
+	if ( level.m4.cfg.observe_gameplay )
+		self.m4_obs_ready = false;
 
 	team = "allies";
 	if ( role == "hunter" )
@@ -127,6 +129,8 @@ weaponPolicy()
 		self switchToWeapon( "beretta_mp" );
 	}
 	self.m4_speed_base = self spawnSpeedScale();
+	if ( level.m4.cfg.observe_gameplay )
+		self thread maps\mp\myers4\_observe::start();
 
 	// Let Bot Warfare reset its own spawn state before freezing.
 	wait 0.05;
@@ -232,10 +236,18 @@ onDamage( eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoin
 	{
 		if ( maps\mp\myers4\_rules::impactAllowed( level.m4.phase, attackerRole, self.m4_role, sMeansOfDeath )
 			&& isDefined( eAttacker.m4_alive ) && eAttacker.m4_alive )
+		{
 			self applyImpact();
+			if ( level.m4.cfg.observe_gameplay )
+				self maps\mp\myers4\_observe::hit( eAttacker, sMeansOfDeath, iDamage, "impact" );
+		}
+		else if ( level.m4.cfg.observe_gameplay )
+			self maps\mp\myers4\_observe::hit( eAttacker, sMeansOfDeath, iDamage, "denied" );
 		return;
 	}
 
+	if ( level.m4.cfg.observe_gameplay )
+		self maps\mp\myers4\_observe::hit( eAttacker, sMeansOfDeath, iDamage, "forwarded" );
 	self maps\mp\gametypes\_globallogic::Callback_PlayerDamage( eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc, psOffsetTime );
 }
 

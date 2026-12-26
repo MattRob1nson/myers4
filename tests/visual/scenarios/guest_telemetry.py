@@ -12,6 +12,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "agent"))
 from myers4_agent.hostfiles import parse_status
+from guest_observation import parse_observation
 
 
 class GuestTelemetry:
@@ -23,6 +24,9 @@ class GuestTelemetry:
         self.events = {}
         self.latest = None
         self.rejected = set()
+        self.status_by_sequence = {}
+        self.observations = {}
+        self.observation_rejected = set()
 
     def poll(self):
         records = []
@@ -62,11 +66,50 @@ class GuestTelemetry:
                 raise AssertionError("Guest bot count disagrees with roster")
             self.sequence = parsed.sequence
             self.latest = parsed
+            self.status_by_sequence[parsed.sequence] = parsed
             self.events.update({e.number: e for e in parsed.events})
             with (self.evidence / "telemetry.jsonl").open("a") as f:
                 f.write(json.dumps(asdict(parsed), sort_keys=True) + "\n")
             (self.evidence / f"status-{parsed.sequence:08}.txt").write_bytes(raw)
+        self.poll_observations()
         return self.latest
+
+    def poll_observations(self):
+        """Accept only complete sidecars matching an already accepted status."""
+        for slot in (0, 1):
+            try:
+                raw = (self.io / f"observe{slot}.txt").read_bytes()
+            except (FileNotFoundError, PermissionError):
+                continue
+            obs = parse_observation(raw)
+            if obs is None or obs.sequence % 2 != slot:
+                digest = hashlib.sha256(raw).hexdigest()
+                if digest not in self.observation_rejected and len(self.observation_rejected) < 16:
+                    self.observation_rejected.add(digest)
+                    (self.evidence / f"rejected-observe-{slot}-{digest[:12]}.txt").write_bytes(raw)
+                continue
+            if obs.sequence in self.observations:
+                continue
+            state = self.status_by_sequence.get(obs.sequence)
+            if state is None:
+                continue
+            if (obs.boot != state.boot_id or obs.match != (state.match_id or "-")
+                    or obs.phase != state.phase):
+                raise AssertionError("Guest observation identity conflicts with matching status")
+            roster = {p.name: p for p in state.players}
+            for player in obs.players:
+                related = roster.get(player.name)
+                if related is None or related.role != player.role or related.is_bot != player.bot:
+                    raise AssertionError("Guest observation role conflicts with matching status")
+            self.observations[obs.sequence] = obs
+            (self.evidence / f"observe-{obs.sequence:08}.txt").write_bytes(raw)
+            with (self.evidence / "observations.jsonl").open("a") as f:
+                f.write(json.dumps(asdict(obs), sort_keys=True) + "\n")
+
+    def observation(self, state=None):
+        """Return an exact-sequence observation, never one from a stale phase."""
+        state = self.latest if state is None else state
+        return self.observations.get(state.sequence) if state is not None else None
 
     def wait(self, predicate, description, seconds=120, distinct=1):
         deadline = time.monotonic() + seconds

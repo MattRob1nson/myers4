@@ -95,6 +95,11 @@ if __name__ == "__main__":
                         action = request["action"]
                         if action == "add":
                             add(index)
+                        elif action == "describe":
+                            # The independent guests get separate mount-visible
+                            # event nodes. Report the actual kernel path, never
+                            # infer it from enumeration order.
+                            pass
                         elif action == "remove":
                             pads.pop(index).close()
                         elif action == "press":
@@ -112,6 +117,8 @@ if __name__ == "__main__":
                         else:
                             raise ValueError("Unknown action")
                         result = {"ok": True, "slots": sorted(pads)}
+                        if action == "describe":
+                            result["event_path"] = pads[index].device.device.path
                     except Exception as exc:
                         result = {"ok": False, "error": str(exc)}
                     stream.write(json.dumps(result).encode() + b"\n")

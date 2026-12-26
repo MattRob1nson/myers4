@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from PIL import Image
-from verify_visual_evidence import validate
+from verify_visual_evidence import ROUTES, validate
 
 SHA = "a" * 40
 RUN = "123"
@@ -23,7 +23,7 @@ class EvidenceGateTest(unittest.TestCase):
         self.write_json(self.manifest, {"id": "new-scenario", "checkpoints": [
             {"id": "real-checkpoint", "screenshots": ["guest-*.png"]}]})
         self.routes = []
-        for suffix, route in (("", "system-link"), ("-split-screen", "split-screen")):
+        for suffix, route in ROUTES:
             d = self.root / f"xenia-scenarios-{SHA}{suffix}"
             d.mkdir()
             self.routes.append(d)
@@ -82,6 +82,29 @@ class EvidenceGateTest(unittest.TestCase):
         with (self.routes[0] / "campaign.jsonl").open("a") as journal:
             journal.write(json.dumps({"assertion":"anything", "passed":False}) + "\n")
         with self.assertRaisesRegex(ValueError, "Failed checkpoint"): self.verify()
+
+    def test_spawn_observation_cannot_be_claimed_without_raw_records(self):
+        with (self.routes[0] / "campaign.jsonl").open("a") as journal:
+            journal.write(json.dumps({
+                "assertion": "guest-observation-spawn", "passed": True,
+                "screenshot": "guest-01.png", "guest_status_sequence": 7,
+                "guest_observation": "observe-00000007.txt",
+            }) + "\n")
+        with self.assertRaisesRegex(ValueError, "Missing real guest record"):
+            self.verify()
+
+    def test_role_rotation_requires_two_raw_states(self):
+        self.change(self.manifest, checkpoints=[{"id":"13-two-eligible-humans", "screenshots":["guest-*.png"]}])
+        with (self.routes[2] / "campaign.jsonl").open("a") as journal:
+            journal.write(json.dumps({"assertion":"13-two-eligible-humans", "passed":True,
+                                      "screenshot":"guest-01.png"}) + "\n")
+        with self.assertRaisesRegex(ValueError, "no verified actual screenshot"):
+            self.verify()
+        with (self.routes[2] / "campaign.jsonl").open("a") as journal:
+            journal.write(json.dumps({"assertion":"13-two-eligible-humans", "passed":True,
+                                      "screenshot":"guest-01.png", "before_sequence":1}) + "\n")
+        with self.assertRaisesRegex(ValueError, "Missing real rotation status"):
+            self.verify()
 
     def test_missing_route(self):
         self.routes[1].rename(self.root / "missing")

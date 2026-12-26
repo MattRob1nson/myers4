@@ -28,7 +28,14 @@ finish() {
       -ex 'set pagination off' -ex 'set debuginfod enabled off' \
       -ex 'thread apply all bt 12' -ex 'detach' > "$evidence/native-stall-backtrace.txt" 2>&1 || true
   fi
-  if [[ "$route" == system-link ]]; then
+  if [[ "$route" == system-link* ]]; then
+    peer="$RUNNER_TEMP/xenia-linux-peer"
+    if [[ -f "$peer/xenia.log" ]]; then
+      head -n 4000 "$peer/xenia.log" > "$evidence/peer-xenia-startup.log" || true
+      tail -n 3000 "$peer/xenia.log" > "$evidence/peer-xenia-tail.log" || true
+      grep -iE 'SDL OnControllerDeviceAdded|SDL Controller|Loaded Myers4|XEX patch applied|Patcher:|NetDll' "$peer/xenia.log" > "$evidence/peer-integration-log.txt" || true
+    fi
+    sudo ip netns pids myers4-lan-peer 2>/dev/null | xargs -r sudo kill 2>/dev/null || true
     sudo ip netns pids myers4-lan-host 2>/dev/null | xargs -r sudo kill 2>/dev/null || true
     sudo ip netns del myers4-lan-host 2>/dev/null || true
     sudo ip netns del myers4-lan-peer 2>/dev/null || true
@@ -75,7 +82,9 @@ if ! grep -qiE 'llvmpipe|lavapipe' "$evidence/vulkaninfo.txt"; then reason='Soft
 cd "$root"
 # The separately verified hosted uinput capability produces real Linux devices.
 export SDL_JOYSTICK_HIDAPI=0 SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
-/usr/bin/python3 "$GITHUB_WORKSPACE/tests/visual/scenarios/virtual_pad.py" --socket "$root/pads.sock" --count 1 > "$evidence/virtual-pads.log" 2>&1 &
+pad_count=1
+if [[ "$route" == system-link-peer ]]; then pad_count=2; fi
+/usr/bin/python3 "$GITHUB_WORKSPACE/tests/visual/scenarios/virtual_pad.py" --socket "$root/pads.sock" --count "$pad_count" > "$evidence/virtual-pads.log" 2>&1 &
 pad_pid=$!
 for i in $(seq 1 60); do
   [[ -S "$root/pads.sock" ]] && break
@@ -83,7 +92,7 @@ for i in $(seq 1 60); do
   sleep .2
 done
 if [[ ! -S "$root/pads.sock" ]]; then reason='Virtual controller broker not ready'; exit 1; fi
-if [[ "$route" == system-link ]]; then
+if [[ "$route" == system-link* ]]; then
   # No external network or Xbox LIVE: namespace contains only the private
   # point-to-point link, with no default route and a loopback API endpoint.
   sudo ip netns add myers4-lan-host
@@ -122,9 +131,16 @@ if [[ "$route" == system-link ]]; then
   test -n "$sdl"
   mkdir -p "$root/netplay-runtime"
   cp -L "$sdl" "$root/netplay-runtime/libSDL3.so.0"
+  host_isolation=()
+  if [[ "$route" == system-link-peer ]]; then
+    bash "$GITHUB_WORKSPACE/tests/visual/isolate-controller.sh" "$root/pads.sock" 0 "$root/host-input" | tee "$evidence/host-input-isolation.json"
+    bash "$GITHUB_WORKSPACE/tests/visual/isolate-controller.sh" "$root/pads.sock" 1 "$root/peer-input" | tee "$evidence/peer-input-isolation.json"
+    # Keep each real controller visible only in its own guest's mount namespace.
+    host_isolation=(unshare --mount --propagation private bash -c 'mount --bind "$1" /dev/input; shift; exec "$@"' _ "$root/host-input")
+  fi
   # Start the exact binary directly; the saved PID is Xenia, not GDB.
   # If it stalls, the EXIT trap records an actual native backtrace.
-  sudo ip netns exec myers4-lan-host runuser -u "$(id -un)" -- env -i \
+  sudo ip netns exec myers4-lan-host "${host_isolation[@]}" runuser -u "$(id -un)" -- env -i \
     HOME="$HOME" PATH="$PATH" DISPLAY="$DISPLAY" XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" \
     XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" GDK_BACKEND=x11 \
     SDL_AUDIO_DRIVER=dummy SDL_AUDIO_DUMMY_TIMESCALE=1.0 SDL_JOYSTICK_HIDAPI=0 SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 \

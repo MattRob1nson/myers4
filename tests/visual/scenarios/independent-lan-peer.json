@@ -1,0 +1,25 @@
+{
+  "id": "independent-lan-peer",
+  "kind": "actual-offline-network-session",
+  "fixture": "Pinned native Netplay; independent stock-script TU4 guest, separate synthetic profile, display, controller device and storage; isolated LAN with no external route",
+  "checkpoints": [
+    {
+      "id": "P04-independent-peer-joined",
+      "expected": "Independent guest visible playing Myers4, actual host player_join event and living human role",
+      "screenshots": [
+        "P04-independent-peer-joined-*.png"
+      ]
+    },
+    {
+      "id": "P05-independent-peer-same-map-restart",
+      "expected": "Independent guest remains connected through documented restart command, new match on same map and same boot",
+      "screenshots": [
+        "P05-independent-peer-same-map-restart-*.png"
+      ]
+    }
+  ],
+  "not_covered": [
+    "Physical Xbox LIVE private-match persistence",
+    "A same-map restart is not a cross-map test"
+  ]
+}
