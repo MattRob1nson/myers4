@@ -25,16 +25,18 @@ def record(**data):
     with journal.open("a") as f:
         f.write(json.dumps(data, sort_keys=True) + "\n")
 
-def key(k):
+def key(k, duration=None):
+    # Software-rendered guest may poll input far slower than 60Hz.
+    # Use a sustained edge and confirm progress in the following frame.
     os.kill(pid, 0)
     subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
-    subprocess.run(["xdotool", "keydown", k], check=True)
+    subprocess.run(["xdotool", "keydown", "--clearmodifiers", k], check=True)
     try:
-        time.sleep(.22)
+        time.sleep(duration if duration is not None else (1.1 if k in ("n", "h", "s", "w") else .8))
     finally:
         subprocess.run(["xdotool", "keyup", k], check=True)
     time.sleep(.65)
-    record(input=k)
+    record(input=k, duration=duration if duration is not None else (1.1 if k in ("n", "h", "s", "w") else .8))
 
 def shot(name):
     global last_request
@@ -96,7 +98,9 @@ def highlight(path):
     return counts.index(max(counts)) if max(counts) >= 75 and sum(c >= 75 for c in counts) == 1 else -1
 
 def select_main(label, prefix, initial=None):
-    for i in range(8):
+    previous = -1
+    stalled = 0
+    for i in range(18):
         path = initial if i == 0 and initial else shot(f"{prefix}-cursor-{i:02}")
         text = ocr(path, (.16,.42,.35,.77))
         require("mods" in text and ("system link" in text or "split screen" in text),
@@ -107,7 +111,11 @@ def select_main(label, prefix, initial=None):
             require(label != "Xbox LIVE", "Never activate Xbox LIVE")
             key("j")
             return
-        key("n" if selected < rows.index(label) else "h")
+        stalled = stalled + 1 if previous == selected else 0
+        previous = selected
+        down = selected < rows.index(label)
+        # Try the normal left-stick input if the D-pad progress stalls.
+        key(("s" if down else "w") if stalled % 2 else ("n" if down else "h"))
     raise RuntimeError("Failed to select " + label)
 
 def wait_frame(prefix, predicate, seconds=90):
