@@ -1,0 +1,47 @@
+{
+  "id": "02-codxe-mods-menu",
+  "kind": "integration-preflight",
+  "fixture": "cod4-tu4-prepared-v1",
+  "emulator": "9f27f98",
+  "codxe": {
+    "release": "r351",
+    "source_commit": "fd6e9525666f5404433a782d60a4bc91cbaf4981",
+    "module_hash": "F5F903E4F326EB10"
+  },
+  "bot_warfare_commit": "5783de5e86d521642cb1284a207e5ec3df04a044",
+  "initial_state": "Clean extracted USA/Europe CoD4 TU4; offline profile Myers4; package built from exact checkout and installed but not selected; stock maps only",
+  "map": null,
+  "renderer": "native Vulkan Mesa lavapipe",
+  "runner": "ubuntu-24.04",
+  "dependency_versions": "recorded in dependencies.txt; plugin binary SHA256 in codxe-provenance.json",
+  "inputs": [
+    "launch default_mp.xex",
+    "F12 guest capture at 12-second cadence"
+  ],
+  "checkpoints": [
+    {
+      "id": "plugin-loaded",
+      "expected": "Exact CoD Xe r351 plugin-loader success, TU4 patch, local profile and CPU Vulkan logged"
+    },
+    {
+      "id": "mods-menu",
+      "expected": "Two distinct guest captures each OCR-confirm Mods plus at least one stock multiplayer menu label",
+      "screenshots": [
+        "02-codxe-mods-menu-first.png",
+        "02-codxe-mods-menu.png"
+      ]
+    }
+  ],
+  "timeout_seconds": 360,
+  "not_covered": [
+    "mod selection",
+    "gameplay",
+    "Xbox Live"
+  ],
+  "failure_evidence": [
+    "last-captured-guest-frame.png",
+    "integration-log.txt",
+    "result.json",
+    "ocr.txt"
+  ]
+}
