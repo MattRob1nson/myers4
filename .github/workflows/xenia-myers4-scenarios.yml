@@ -261,8 +261,22 @@ jobs:
         with:
           path: netplay-cache
           key: xenia-netplay-linux-29a0f109b3f60900-v1
+      - name: Restore verified public System Link patch
+        uses: actions/cache/restore@v4
+        id: systemlink_patch
+        with:
+          path: codxe-systemlink-cache
+          key: codxe-systemlink-3af9af13c329521d-v1
       - name: Install pinned upstream offline System Link host patch only
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash tests/visual/install-systemlink.sh
+      - name: Save verified System Link patch separately from fixture
+        if: steps.systemlink_patch.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: codxe-systemlink-cache
+          key: codxe-systemlink-3af9af13c329521d-v1
       - name: Prepare normal Linux virtual controller input
         run: |
           set -euo pipefail
