@@ -1,0 +1,40 @@
+{
+  "id": "06-real-status-crlf",
+  "kind": "in-engine-status-protocol",
+  "fixture": "cod4-tu4-prepared-v1",
+  "emulator": "9f27f98",
+  "codxe": {
+    "release": "r351",
+    "source_commit": "fd6e9525666f5404433a782d60a4bc91cbaf4981"
+  },
+  "runner": "ubuntu-24.04",
+  "renderer": "native Vulkan Mesa lavapipe",
+  "initial_state": "Clean prepared private TU4 fixture; exact candidate package; offline Myers4 profile; no status files",
+  "map": "Stock map selected by guest System Link setup (Backlot observed in 51985399536); Crash-specific gameplay remains separate",
+  "inputs": [
+    "Activate Myers4 through Mods",
+    "System Link > Create Game > Start Match with Team Deathmatch",
+    "Read alternating guest status files using production parser, without modification",
+    "F12 guest capture"
+  ],
+  "checkpoints": [
+    {
+      "id": "06-real-status-crlf",
+      "expected": "At least two distinct genuine CRLF status records accepted by production parser, matching slot parity and boot ID; actual guest frame and raw files linked in campaign.jsonl",
+      "screenshots": [
+        "06-crash-idle-hud-*.png"
+      ]
+    }
+  ],
+  "not_covered": [
+    "Successful System Link connection",
+    "Active round",
+    "Xbox LIVE"
+  ],
+  "failure_evidence": [
+    "telemetry-rejected.jsonl",
+    "rejected-status-*.txt",
+    "CHECKPOINTS.md",
+    "integration-log.txt"
+  ]
+}

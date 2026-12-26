@@ -331,15 +331,26 @@ try:
     require(not any(io_dir.glob("status[01].txt")), "No stale guest status exists before match start")
     telemetry = GuestTelemetry(io_dir, evidence)
     key("j", 1.5)
+    status_crlf_verified = False
     def idle_hud(path):
+        global status_crlf_verified
         state = telemetry.poll()
-        if not state:
-            return False
-        record(guest_phase=state.phase, guest_map=state.map_id, guest_health=state.health,
-               guest_status_sequence=state.sequence)
-        if not idle(state) or not telemetry.event("host_ready", None):
-            return False
+        if state:
+            record(guest_phase=state.phase, guest_map=state.map_id, guest_health=state.health,
+                   guest_status_sequence=state.sequence)
+            raw_records = [p for p in evidence.glob("status-*.txt")
+                           if b"\r\n" in p.read_bytes()]
+            if len(raw_records) >= 2 and not status_crlf_verified:
+                record(assertion="06-real-status-crlf", passed=True, screenshot=path.name,
+                       actual_raw_status_files=sorted(p.name for p in raw_records),
+                       boot_id=state.boot_id, map_id=state.map_id)
+                status_crlf_verified = True
         text = ocr(path)
+        if "active network connection" in text and ("systemlink matches" in text or "system link matches" in text):
+            record(assertion="System Link network available", passed=False, screenshot=path.name)
+            raise RuntimeError("Pinned Xenia guest explicitly requires an active network connection for System Link; local split-screen route is independent")
+        if not state or not idle(state) or not telemetry.event("host_ready", None):
+            return False
         return "myers4" in text and "waiting for players" in text
     wait_frame("06-crash-idle-hud", None, seconds=240, image_predicate=idle_hud, retry_if=start_match_selected)
     telemetry.wait(idle, "Second distinct genuine healthy Crash IDLE status", seconds=90)

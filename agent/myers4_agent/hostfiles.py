@@ -157,7 +157,9 @@ def _ack(text: str) -> ModAck:
 
 def parse_status(data: bytes) -> HostStatus | None:
     """Return None for anything torn or invalid. A bad event or ack line is only skipped."""
-    lines = data.decode("latin-1").split("\n")
+    # The Xbox CRT writes text-mode fs_writeline records with CRLF.
+    # Normalize paired line terminators only; retain strict sentinel checks.
+    lines = data.replace(b"\r\n", b"\n").decode("latin-1").split("\n")
     while lines and not lines[-1]:
         lines.pop()
     if len(lines) < 3 or lines[0] != "M4STATUS=1":

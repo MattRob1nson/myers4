@@ -55,6 +55,15 @@ def test_torn_or_invalid_is_ignored(data: bytes) -> None:
     assert parse_status(data) is None
 
 
+def test_xbox_text_mode_crlf_status() -> None:
+    # The real CoD Xe r351 TU4 engine emitted CRLF status records in
+    # Xenia run 51985399536, artifact 17927481370.
+    guest = HUNT.replace(b"\n", b"\r\n")
+    assert parse_status(guest) == parse_status(HUNT)
+    assert parse_status(guest.replace(b"end=1042", b"end=1041")) is None
+    assert parse_status(guest[: len(guest) // 2]) is None
+
+
 def test_unknown_keys_and_bad_event_lines_are_tolerated() -> None:
     data = HUNT.replace(b"mode=myers4", b"mode=myers4\nfuture=1\nev=x|bad")
     status = parse_status(data)
