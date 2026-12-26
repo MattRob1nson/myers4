@@ -1,0 +1,297 @@
+name: Xenia guest boot visual test
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/xenia-game-fixture]
+    paths: ['.github/workflows/xenia-guest-boot.yml', 'tests/visual/create_offline_profile.py']
+permissions:
+  contents: read
+concurrency:
+  group: xenia-guest-boot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  boot:
+    name: CoD4 TU4 guest boot and framebuffer evidence
+    if: github.event.repository.private && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/xenia-game-fixture')
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore validated extracted fixture
+        uses: actions/cache/restore@v4
+        with:
+          path: fixture
+          key: cod4-tu4-prepared-v1
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Prepare pinned emulator and TU4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          $root = Join-Path $env:RUNNER_TEMP 'xenia-guest'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          $zip = Join-Path $root 'xenia_canary_windows.7z'
+          Invoke-WebRequest -Uri 'https://github.com/xenia-canary/xenia-canary/releases/download/9f27f98/xenia_canary_windows.7z' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '1488a97b1120285320ee687b6ec6c8df50046992385f643dcc256315b385058c') { throw 'Xenia archive SHA256 mismatch' }
+          & 7z x $zip "-o$root" -y
+          if ($LASTEXITCODE -ne 0) { throw 'Xenia extraction failed' }
+          $exe = Join-Path $root 'xenia_canary.exe'
+          if (!(Test-Path $exe)) { throw 'Missing emulator executable' }
+          $game = (Resolve-Path fixture/game/default_mp.xex).Path
+          $tu = (Resolve-Path fixture/tu/TU_10LC1V6_0000004000000.0000000000101).Path
+          $tuDir = Join-Path $root 'content/0000000000000000/415607E6/000B0000'
+          New-Item -ItemType Directory -Force $tuDir | Out-Null
+          Copy-Item -LiteralPath $tu -Destination $tuDir
+          $format = Join-Path $root 'xenia-account-format.cc'
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/xenia-canary/xenia-canary/9f27f98/src/xenia/kernel/xboxkrnl/xboxkrnl_crypt.cc' -OutFile $format
+          python tests/visual/create_offline_profile.py --content-root (Join-Path $root 'content') --crypt-source $format
+          if ($LASTEXITCODE -ne 0) { throw 'Local test profile provisioning failed' }
+          $profile = Join-Path $root 'content/E030000000000004/FFFE07D1/00010000/E030000000000004/Account'
+          if ((Get-FileHash $profile -Algorithm SHA256).Hash.ToLowerInvariant() -ne '802f8c7760b862f502c1a126b8562db27c8ff0dd6ce795e8e2703439e57882d9') { throw 'Offline profile hash mismatch' }
+          @'
+          [D3D12]
+          d3d12_adapter = -2
+          [GPU]
+          gpu = "d3d12"
+          render_target_path_d3d12 = "rtv"
+          [General]
+          allow_plugins = true
+          allow_game_relative_writes = true
+          discord = false
+          [APU]
+          apu = "sdl"
+          [HID]
+          hid = "keyboard"
+          [Profiles]
+          logged_profile_slot_0_xuid = "E030000000000004"
+          [Logging]
+          flush_log = true
+          log_level = 2
+          [Kernel]
+          apply_title_update = true
+          allow_incompatible_title_update = false
+          '@ | Set-Content -Encoding ascii (Join-Path $root 'xenia-canary.config.toml')
+          "XENIA_ROOT=$root" >> $env:GITHUB_ENV
+          "XENIA_EXE=$exe" >> $env:GITHUB_ENV
+          "GAME_XEX=$game" >> $env:GITHUB_ENV
+          @{
+            scenario = '01-tu4-boot'
+            commit = $env:GITHUB_SHA
+            run_id = $env:GITHUB_RUN_ID
+            fixture = 'cod4-tu4-prepared-v1'
+            manifest_sha256 = (Get-FileHash fixture/manifest.sha256).Hash
+            default_mp_sha256 = (Get-FileHash $game).Hash
+            tu4_sha256 = (Get-FileHash $tu).Hash
+            emulator = '9f27f98'
+            renderer = 'D3D12 WARP RTV/DSV'
+            audio = 'SDL3 dummy (timed callbacks; no physical output)'
+            input_driver = 'keyboard'
+            profile_name = 'Myers4'
+            offline_profile_xuid = 'E030000000000004'
+            profile_sha256 = (Get-FileHash $profile).Hash
+            checkpoint = 'local Myers4 profile signed in, successful TU patch and non-uniform guest framebuffer'
+            input = 'launch default_mp.xex; F12 capture only'
+          } | ConvertTo-Json | Set-Content evidence/scenario.json
+      - name: Execute fixed TU4 boot scenario
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public class XeniaWindow {
+            [DllImport("user32.dll", SetLastError=true)]
+            public static extern bool PostMessage(IntPtr hwnd, uint msg, UIntPtr wParam, IntPtr lParam);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+            public static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int max);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+            public static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder text, int max);
+            [DllImport("user32.dll")]
+            public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
+            public delegate bool EnumProc(IntPtr hwnd, IntPtr param);
+            [DllImport("user32.dll")]
+            public static extern bool EnumChildWindows(IntPtr hwnd, EnumProc callback, IntPtr param);
+            [StructLayout(LayoutKind.Sequential)]
+            public struct RECT { public int Left,Top,Right,Bottom; }
+            [StructLayout(LayoutKind.Sequential)]
+            public struct POINT { public int X,Y; }
+            [DllImport("user32.dll")]
+            public static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
+            [DllImport("user32.dll")]
+            public static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
+            public static string Text(IntPtr hwnd) {
+              var text = new System.Text.StringBuilder(4096);
+              GetWindowText(hwnd, text, text.Capacity);
+              return text.ToString();
+            }
+            public static string Class(IntPtr hwnd) {
+              var text = new System.Text.StringBuilder(256);
+              GetClassName(hwnd, text, text.Capacity);
+              return text.ToString();
+            }
+            public static string Children(IntPtr hwnd) {
+              var result = new System.Text.StringBuilder();
+              EnumChildWindows(hwnd, (child, param) => {
+                result.AppendLine(Class(child) + ": " + Text(child));
+                return true;
+              }, IntPtr.Zero);
+              return result.ToString();
+            }
+          }
+          '@
+          $root = $env:XENIA_ROOT
+          $log = Join-Path $root 'xenia.log'
+          $screenDir = Join-Path $root 'screenshots'
+          # SDL3 dummy exposes a timed playback device on a runner with no audio hardware.
+          # Keep the same guest, profile, renderer and keyboard settings as attempt 5.
+          $env:SDL_AUDIO_DRIVER = 'dummy'
+          $env:SDL_AUDIO_DUMMY_TIMESCALE = '1.0'
+          $start = Get-Date
+          query session 2>&1 | Out-String | Set-Content evidence/windows-sessions.txt
+          Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json | Set-Content evidence/video.json
+          "Runner session: $((Get-Process -Id $PID).SessionId)" | Add-Content evidence/windows-sessions.txt
+          $p = Start-Process -FilePath $env:XENIA_EXE -WorkingDirectory $root -ArgumentList @('"' + $env:GAME_XEX + '"','--gpu=d3d12','--d3d12_adapter=-2','--apply_title_update=true','--allow_incompatible_title_update=false','--apu=sdl','--hid=keyboard','--flush_log=true','--log_level=2','--render_target_path_d3d12=rtv') -PassThru
+          $status = 'failed'
+          $reason = 'No validated checkpoint'
+          $patch = $false
+          $gpu = $false
+          $capture = $null
+          $profileLogged = $false
+          $disclaimerHandled = $false
+          $lastWindow = ''
+          $profileHostCapture = $false
+          $lastPng = ''
+          'elapsed_seconds,session_id,window_handle,cpu_seconds,thread_count,working_set_bytes,log_bytes' | Set-Content evidence/process.csv
+          try {
+            $deadline = $start.AddMinutes(5)
+            $lastCapture = $start.AddSeconds(-10)
+            while ((Get-Date) -lt $deadline) {
+              Start-Sleep -Seconds 4
+              $p.Refresh()
+              if ($p.HasExited) { throw "Guest/emulator exited (code $($p.ExitCode))" }
+              # Both startup markers are in the first 100 lines; bound reads and latch results.
+              $l = if (Test-Path $log) { (Get-Content $log -TotalCount 2000 -ErrorAction SilentlyContinue) -join "`n" } else { '' }
+              if ($l -match 'Skipping incompatible title update|Failed to apply title update|XEX patch application failed') { throw 'Xenia reported TU application failure' }
+              $patch = $patch -or ($l -match 'XEX patch applied successfully.*new version: 0\.0\.4\.1')
+              if ($l -match 'SDL_InitSubSystem\(SDL_INIT_AUDIO\) failed|SDL_OpenAudioDeviceStream\(\) failed|APU: SDL failed to create a driver') { throw 'SDL audio driver initialization failed' }
+              $profileLogged = $profileLogged -or ($l -match 'Loaded Myers4 [(]GUID: E030000000000004[)] to slot 0')
+              $gpu = $gpu -or ($l -match 'DXGI adapter:.*(WARP|Basic Render Driver)')
+              $hwnd = $p.MainWindowHandle
+              if ($hwnd -ne [IntPtr]::Zero) {
+                $windowClass = [XeniaWindow]::Class($hwnd)
+                $windowTitle = [XeniaWindow]::Text($hwnd)
+                $childText = [XeniaWindow]::Children($hwnd)
+                $windowDescription = "$windowClass | $windowTitle | $childText"
+                if ($windowDescription -ne $lastWindow) {
+                  $windowDescription | Add-Content evidence/windows.txt
+                  $lastWindow = $windowDescription
+                }
+                # The pinned Xenia constructor shows a first-run legal-use
+                # reminder (MB_YESNO) before emulator setup. The user supplied
+                # their own legally obtained game. Select No to opening the guide.
+                if (!$disclaimerHandled -and $windowClass -eq '#32770' -and $windowTitle -eq 'Xenia' -and $childText -match 'DISCLAIMER: Xenia is not for enabling illegal activity' -and $childText -match 'Would you like') {
+                  $no = [XeniaWindow]::GetDlgItem($hwnd, 7)
+                  if ($no -eq [IntPtr]::Zero) { throw 'Recognized disclaimer, but No button was not found' }
+                  if (![XeniaWindow]::PostMessage($hwnd,0x111,[UIntPtr]::new(7),$no)) { throw 'Failed to select No on first-run guide prompt' }
+                  'Recognized first-run reminder; selected No to opening the guide.' | Add-Content evidence/windows.txt
+                  $disclaimerHandled = $true
+                  continue
+                }
+              }
+              $elapsed = [int]((Get-Date)-$start).TotalSeconds
+              $bytes = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
+              "$elapsed,$($p.SessionId),$($hwnd.ToInt64()),$($p.CPU),$($p.Threads.Count),$($p.WorkingSet64),$bytes" | Add-Content evidence/process.csv
+              # This is separately labeled HOST UI diagnostic evidence, not the guest screenshot.
+              if ($hwnd -ne [IntPtr]::Zero -and $windowClass -eq 'XeniaWindowClass' -and $gpu -and !$profileHostCapture -and $elapsed -gt 20) {
+                try {
+                  $rect = [XeniaWindow+RECT]::new()
+                  $point = [XeniaWindow+POINT]::new()
+                  if ([XeniaWindow]::GetClientRect($hwnd,[ref]$rect) -and [XeniaWindow]::ClientToScreen($hwnd,[ref]$point)) {
+                    $hostBmp = [System.Drawing.Bitmap]::new($rect.Right,$rect.Bottom)
+                    try {
+                      $graphics = [System.Drawing.Graphics]::FromImage($hostBmp)
+                      try {
+                        $graphics.CopyFromScreen($point.X,$point.Y,0,0,$hostBmp.Size)
+                        $hostBmp.Save((Join-Path $PWD 'evidence/diagnostic-host-window.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+                      } finally { $graphics.Dispose() }
+                    } finally { $hostBmp.Dispose() }
+                    $profileHostCapture = $true
+                  }
+                } catch { Write-Host "Host window diagnostic capture failed: $_" }
+              }
+              if ($hwnd -ne [IntPtr]::Zero -and $windowClass -ne '#32770' -and $gpu -and (Get-Date) - $lastCapture -ge [TimeSpan]::FromSeconds(12)) {
+                # Xenia's F12 handler calls CaptureGuestOutput; this is not a host desktop screenshot.
+                [void][XeniaWindow]::PostMessage($hwnd,0x100,[UIntPtr]::new(123),[IntPtr]::new(5767169))
+                Start-Sleep -Milliseconds 100
+                [void][XeniaWindow]::PostMessage($hwnd,0x101,[UIntPtr]::new(123),[IntPtr]::new(-1067974655))
+                $lastCapture = Get-Date
+              }
+              $latest = Get-ChildItem $screenDir -Recurse -File -Filter '*.png' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+              if ($latest -and $latest.FullName -ne $lastPng) {
+                try {
+                  Copy-Item $latest.FullName evidence/last-captured-guest-frame.png -Force
+                  $bmp = [System.Drawing.Bitmap]::new($latest.FullName)
+                  try {
+                    $colors = [System.Collections.Generic.HashSet[int]]::new()
+                    for ($x=0; $x -lt $bmp.Width; $x += [Math]::Max(1,[int]($bmp.Width/30))) {
+                      for ($y=0; $y -lt $bmp.Height; $y += [Math]::Max(1,[int]($bmp.Height/20))) {
+                        [void]$colors.Add($bmp.GetPixel($x,$y).ToArgb())
+                      }
+                    }
+                    $valid = $bmp.Width -ge 320 -and $bmp.Height -ge 180 -and $colors.Count -ge 8
+                    "$($latest.Name): $($bmp.Width)x$($bmp.Height), sampled colors $($colors.Count), patch=$patch, warp=$gpu, profile=$profileLogged" | Add-Content evidence/frames.txt
+                    $lastPng = $latest.FullName
+                  } finally { $bmp.Dispose() }
+                  if ($valid) {
+                    Copy-Item $latest.FullName evidence/last-guest-frame.png -Force
+                    if ($patch -and $gpu -and $profileLogged) {
+                      Copy-Item $latest.FullName evidence/01-tu4-boot.png -Force
+                      $capture = '01-tu4-boot.png'
+                      $status = 'passed'
+                      $reason = 'Local Myers4 profile loaded into slot 0; TU4 patched; WARP adapter logged; non-uniform guest framebuffer captured'
+                      break
+                    }
+                  }
+                } catch { Write-Host "Screenshot not yet readable; will retry." }
+              }
+            }
+            if ($status -ne 'passed') { throw 'No confirmed local Myers4 profile + TU4 + WARP + actual guest framebuffer checkpoint before timeout' }
+          } catch {
+            $reason = $_.Exception.Message
+            throw
+          } finally {
+            if ($p -and !$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            if (Test-Path $log) {
+              # Keep bounded startup and tail diagnostics rather than huge logs.
+              Get-Content $log -TotalCount 4000 | Set-Content evidence/xenia-startup.log
+              Get-Content $log -Tail 2000 | Set-Content evidence/xenia-tail.log
+              Get-Content evidence/xenia-tail.log -Tail 60 | Write-Host
+            }
+            @{
+              scenario = '01-tu4-boot'
+              commit = $env:GITHUB_SHA
+              status = $status
+              reason = $reason
+              title_update_logged = $patch
+              software_adapter_logged = $gpu
+              local_profile_logged = $profileLogged
+              disclaimer_prompt_handled = $disclaimerHandled
+              screenshot = $capture
+              duration_seconds = [int]((Get-Date)-$start).TotalSeconds
+            } | ConvertTo-Json | Set-Content evidence/result.json
+            "### 01-tu4-boot: $status" >> $env:GITHUB_STEP_SUMMARY
+            "$reason" >> $env:GITHUB_STEP_SUMMARY
+            "Evidence artifact: xenia-boot-${{ github.sha }}" >> $env:GITHUB_STEP_SUMMARY
+            'Only engine boot is tested. CoD Xe, Myers4 and AI gameplay remain untested.' >> $env:GITHUB_STEP_SUMMARY
+          }
+      - name: Upload visual evidence and logs (including failures)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xenia-boot-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14

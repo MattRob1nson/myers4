@@ -1,0 +1,41 @@
+name: Visual evidence policy
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+jobs:
+  evidence:
+    name: Visual evidence policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const repo = context.repo;
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              ...repo, pull_number: pr.number, per_page: 100
+            });
+            // Fail closed for runtime changes; only obvious documentation and
+            // test infrastructure changes are exempt. Renames count both paths.
+            const exempt = p => /^(?:\.github\/|tests\/|docs\/)/.test(p)
+              || /^(?:README\.md|AGENTS\.md|LICENSE(?:\.md)?|\.gitignore)$/.test(p);
+            const runtime = files.filter(f => !exempt(f.filename)
+              || (f.previous_filename && !exempt(f.previous_filename)));
+            if (!runtime.length) {
+              core.notice('No runtime files changed; new visual scenario not required.');
+              return;
+            }
+            const scenarios = files.filter(f => f.status === 'added'
+              && /^tests\/visual\/scenarios\/[a-z0-9][a-z0-9-]*\.json$/.test(f.filename));
+            if (!scenarios.length) {
+              core.setFailed('Runtime change requires a new named visual scenario in tests/visual/scenarios/. Existing screenshots or revised baselines alone do not count.');
+              return;
+            }
+            // Do not accept a preflight, boot-only result or an artifact from
+            // another SHA as gameplay evidence. This fails closed until the
+            // gameplay harness is implemented and verified.
+            core.setFailed('Visual gameplay evidence is not yet available: the in-engine gameplay harness must be completed before runtime changes may pass this check.');
