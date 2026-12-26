@@ -10,7 +10,17 @@ concurrency:
   cancel-in-progress: false
 jobs:
   boot:
-    name: Myers4 in-engine scenario campaign
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - route: system-link
+            name: Myers4 in-engine scenario campaign
+            artifact_suffix: ""
+          - route: split-screen
+            name: Myers4 local split-screen player campaign
+            artifact_suffix: "-split-screen"
     if: >-
       github.event.repository.private &&
       ((github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/xenia-myers4-scenarios')) ||
@@ -217,6 +227,8 @@ jobs:
           printf '%s\n' 'SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Myers4 CI Controller *", MODE="0666"' | sudo tee /etc/udev/rules.d/99-myers4-ci-input.rules
           sudo udevadm control --reload-rules
       - name: Run Myers4 scenario campaign
+        env:
+          MYERS4_CAMPAIGN_ROUTE: ${{ matrix.route }}
         run: xvfb-run -a -s '-screen 0 1280x900x24' bash tests/visual/xenia-myers4-scenarios.sh
       - name: Verify screenshot hashes and index actual checkpoint evidence
         if: always()
@@ -226,7 +238,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: xenia-scenarios-${{ github.event.pull_request.head.sha || github.sha }}
+          name: xenia-scenarios-${{ github.event.pull_request.head.sha || github.sha }}${{ matrix.artifact_suffix }}
           path: evidence-linux/
           if-no-files-found: error
           retention-days: 14

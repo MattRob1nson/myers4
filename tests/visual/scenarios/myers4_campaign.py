@@ -15,6 +15,7 @@ from PIL import Image, ImageOps
 
 root, evidence, window, pid = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], int(sys.argv[4])
 journal = evidence / "campaign.jsonl"
+route = os.environ.get("MYERS4_CAMPAIGN_ROUTE", "system-link")
 used = set((root / "screenshots").rglob("*.png"))
 last_request = time.monotonic()
 if not used:
@@ -287,6 +288,31 @@ try:
                 and "[codxe][IW3][FastFiles] Mod zone reload complete" in log)
     selected_frame = wait_frame("04-myers4-selected", None, 150, image_predicate=active, retry_if=mods_list)
     require("Patcher: Applying patch for: Call of Duty 4: Modern Warfare(415607E6) - Enable COD4 Systemlink" in (root / "xenia.log").read_text(errors="replace"), "Pinned offline System Link patch applied")
+    if route == "split-screen":
+        select_main("Split Screen", "S01-split-screen-navigation", selected_frame)
+        split = wait_frame("S01-split-screen-setup", lambda t: "split screen" in t and
+                           ("press a to join" in t or "game setup" in t or "start match" in t),
+                           seconds=150, retry_selected="Split Screen")
+        # Only join through an observed local prompt. Never fabricate an
+        # eligible player or alter the engine's session flags.
+        text = ocr(split)
+        if "press a to join" not in text:
+            require(False, "Split Screen setup observed; exact controller join prompt needs inspected guest evidence")
+        pad_request(1, "add")
+        until = time.monotonic() + 30
+        while time.monotonic() < until:
+            if "SDL OnControllerDeviceAdded: Added at index 1" in (root / "xenia.log").read_text(errors="replace"):
+                break
+            time.sleep(.5)
+        require("SDL OnControllerDeviceAdded: Added at index 1" in (root / "xenia.log").read_text(errors="replace"),
+                "SDL assigned second physical-equivalent input device to slot 1")
+        # Connect may have changed the screen. Re-verify join prompt, then
+        # send A only from the newly assigned second virtual controller.
+        wait_frame("S02-second-controller-join-prompt", lambda t: "split screen" in t and "press a to join" in t, seconds=60)
+        key("j", 1.5, slot=1)
+        wait_frame("S02-second-profile-visible", lambda t: "myers4p2" in t and ("split screen" in t or "start match" in t), seconds=100)
+        require(False, "Second local profile visible; real match still required")
+    require(route == "system-link", "Known scenario route")
     select_main("System Link", "05-system-link-navigation", selected_frame)
     popup = wait_frame("05-system-link-lobby", None, seconds=150,
                        image_predicate=lambda p: popup_selection(p) is not None,

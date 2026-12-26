@@ -24,3 +24,8 @@ Real native Xenia Canary 9f27f98, CoD Xe r351, official pinned IW3 fastfiles, pr
 | 20 | Recovery | Fresh boot and host_ready; no stale status used |
 
 Stock console interoperability, private Xbox LIVE sessions, real network outages and 72-hour physical-host soak remain hardware acceptance tests. Local emulator multiplayer is not assumed supported; if it is unavailable, document the blocker instead of injecting players or simulating success. Scope is extended on this draft PR as actual guest evidence is collected.
+
+
+## Parallel local-player route
+
+The System Link and split-screen jobs are distinct standard hosted-runner matrix jobs, with separate exact-candidate artifacts. The split-screen job uses a second real Linux virtual controller dynamically added to the emulator and checks the actual local join prompt before sending A from slot 1. The four pre-signed offline profiles do not by themselves prove any connected game players. No split-screen or local System Link result proves Xbox LIVE compatibility. Both jobs remain fail-closed until their real gameplay checkpoints are implemented and pass.

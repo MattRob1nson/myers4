@@ -39,7 +39,7 @@ finish() {
 import json, sys
 path, status, reason, patch, profile, gpu, plugin, menu, screenshot, commit, seconds = sys.argv[1:]
 with open(path, "w") as f:
-    json.dump(dict(scenario="myers4-scenario-campaign", commit=commit, status=status, reason=reason,
+    json.dump(dict(scenario="myers4-scenario-campaign", route=__import__("os").environ.get("MYERS4_CAMPAIGN_ROUTE","system-link"), commit=commit, status=status, reason=reason,
                    title_update_logged=patch=="true", local_profile_logged=profile=="true",
                    software_adapter_logged=gpu=="true", plugin_loaded=plugin=="true",
                    mods_menu_visible=menu=="true", screenshot=screenshot or None,
