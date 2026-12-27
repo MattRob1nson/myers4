@@ -329,7 +329,7 @@ def peer_stock_selection(path):
     # The stock menu lacks the injected Mods row. Discover the unique green
     # selector and OCR its actual text rather than assume the modded row y.
     words = ocr(path, (.13,.30,.39,.85))
-    choices = ("xbox live", "split screen", "system link", "options", "single player")
+    choices = ("download maps", "xbox live", "split screen", "system link", "options", "single player")
     if sum(w in words for w in choices) < 3:
         return None
     with Image.open(path) as im:
@@ -348,7 +348,7 @@ def peer_stock_selection(path):
         return None
     y = 200 + (groups[0][0]+groups[0][-1])//2
     for t in (145,165,195,100):
-        label = row_ocr(path,(230,y-18,399,y+18),t)
+        label = row_ocr(path,(195,y-18,399,y+18),t)
         if label in choices:
             return label
     return None
@@ -400,7 +400,8 @@ def run_peer(telemetry):
                 break
             # Only a verified stock menu is allowed to receive navigation;
             # never activate Xbox LIVE or change the host's controller.
-            key("n" if step%2==0 else "s",min(1.5,.9+.1*(step//5)),slot=1)
+            stock_rows = ("download maps", "xbox live", "split screen", "system link", "options", "single player")
+            key("n" if stock_rows.index(label) < 3 else "h", 0.9, slot=1)
         else:
             raise RuntimeError("Independent stock System Link row not verified")
         for i in range(16):
@@ -558,13 +559,23 @@ try:
             names = {f"Myers4P{i}" for i in range(2, local_count+1)}
             selected = {}
             def has_multi_hud(path):
-                # Four-way HUD layout differs from the measured two-way crop.
-                # Require real rendered text; exact screen layout will be
-                # calibrated using this route's original diagnostic frames.
-                words = ocr(path)
-                return ("myers4" in words and
-                        ("mike myers is released in" in words or "you are mike myers" in words
-                         or "you are a human" in words))
+                # Actual three-panel screenshot from run 52026066824
+                # has exact role labels at top-right and bottom-center.
+                # Four-panel layout uses the same top/bottom text heights,
+                # but both left/right centers on the bottom row.
+                # Require both independently rendered roles, not noisy
+                # full-image OCR through the map textures.
+                roles = set()
+                panels = ((320,112),(960,112),(640,418),(320,418),(960,418))
+                for x,y in panels:
+                    for t in (235,195,165,220):
+                        role = row_ocr(path,(x-128,y-17,x+128,y+20),t)
+                        if role in ("you are a human","you are mike myers"):
+                            roles.add(role)
+                            break
+                    if len(roles) == 2:
+                        return True
+                return False
             def multi_grace(path):
                 state = telemetry.poll()
                 if not state or not grace(state, n, "mp_backlot") or {p.name for p in state.players} != names:

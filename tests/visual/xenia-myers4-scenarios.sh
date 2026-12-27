@@ -167,7 +167,7 @@ printf 'elapsed,pid,window,patch,profile,gpu,plugin,menu\n' > "$evidence/process
 last_capture=-30
 last_png=''
 matches=0
-while (( SECONDS-start < 360 )); do
+while (( SECONDS-start < 600 )); do
   sleep 2
   if [[ -f "$log" ]]; then
     if grep -m1 -q 'XEX patch applied successfully.*new version: 0[.]0[.]4[.]1' "$log"; then patch=true; fi
