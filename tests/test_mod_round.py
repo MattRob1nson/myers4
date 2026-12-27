@@ -505,21 +505,22 @@ def test_private_match_clears_postgame_before_next_map(monkeypatch) -> None:
     world.engine.dvars["sv_maprotation"] = "map mp_bog"
     world.engine.dvars["sv_maprotationcurrent"] = "map mp_vacant"
     observed = []
-    original_exec = world.engine.exec
+    original_map = world.engine.script_map
 
-    def observe(command: str) -> None:
-        observed.append((command, world.engine.vm.game["state"],
+    def observe(target: str, preserve: int) -> None:
+        observed.append((target, preserve, world.engine.vm.game["state"],
                          world.engine.dvars["sv_maprotation"],
                          world.engine.dvars["sv_maprotationcurrent"]))
-        original_exec(command)
+        original_map(target, preserve)
 
-    monkeypatch.setattr(world.engine, "exec", observe)
+    monkeypatch.setattr(world.engine, "script_map", observe)
     world.knife(world.humans()[0], world.hunter())
     world.until(lambda: len(world.engine.levels_loaded) == 2)
-    assert observed == [("map_rotate", "playing", "map mp_crash", "map mp_crash")]
+    assert observed == [("mp_crash", 1, "playing", "map mp_bog", "map mp_vacant")]
+    assert world.engine.console == []
     assert world.engine.dvars["sv_maprotation"] == "map mp_bog"
     assert world.engine.dvars["sv_maprotationcurrent"] == "map mp_vacant"
-    assert world.engine.dvars["m4_engine_rotation_pending"] == "0"
+    assert world.engine.dvars.get("m4_engine_rotation_pending", "0") == "0"
     assert world.engine.dvars["onlinegame"] == "1"
     assert world.engine.dvars["xblive_privatematch"] == "1"
     assert world.engine.levels_loaded == ["mp_backlot", "mp_crash"]
@@ -574,13 +575,14 @@ def test_private_native_rotation_no_handoff_falls_back_to_verified_restart() -> 
     world.engine.map_change_fails = True
     world.knife(world.humans()[0], world.hunter())
     world.until(lambda: len(world.engine.levels_loaded) == 2)
-    assert world.engine.console == ["map_rotate"]
+    assert world.engine.console == []
+    assert ("map", ("mp_crash", 1)) in world.engine.calls
     assert world.engine.levels_loaded == ["mp_backlot", "mp_backlot"]
     assert ("map_restart", (1,)) in world.engine.calls
     assert world.ack("c_1") == ("rejected", "map_change_failed")
     assert world.engine.dvars["sv_maprotation"] == "map mp_bog"
     assert world.engine.dvars["sv_maprotationcurrent"] == "map mp_vacant"
-    assert world.engine.dvars["m4_engine_rotation_pending"] == "0"
+    assert world.engine.dvars.get("m4_engine_rotation_pending", "0") == "0"
     world.wait_phase("GRACE")
 
 
@@ -589,6 +591,7 @@ def test_offline_can_exercise_native_rotation_without_private_flags() -> None:
     world.hunt("Alice", "Bob")
     world.knife(world.humans()[0], world.hunter())
     world.until(lambda: len(world.engine.levels_loaded) == 2)
-    assert world.engine.console == ["map_rotate"]
+    assert world.engine.console == []
+    assert ("map", ("mp_crash", 1)) in world.engine.calls
     assert world.engine.levels_loaded == ["mp_backlot", "mp_crash"]
     assert world.engine.dvars.get("onlinegame", "0") == "0"

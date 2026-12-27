@@ -341,17 +341,7 @@ beginChange( target )
 	writeStatus();
 }
 
-// Save only the two stock rotation dvars. Never change private/online/ranked
-// session flags, and restore the user's rotation after the engine handoff.
-prepareEngineRotation( target )
-{
-	setdvar( "m4_saved_rotation", getdvar( "sv_mapRotation" ) );
-	setdvar( "m4_saved_rotation_current", getdvar( "sv_mapRotationCurrent" ) );
-	setdvar( "m4_engine_rotation_pending", 1 );
-	setdvar( "sv_mapRotation", "map " + target );
-	setdvar( "sv_mapRotationCurrent", "map " + target );
-}
-
+// Clean up any pending rotation dvars left by the earlier map_rotate candidate.
 restoreEngineRotation()
 {
 	if ( getdvarint( "m4_engine_rotation_pending" ) != 1 )

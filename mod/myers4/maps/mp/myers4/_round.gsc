@@ -290,15 +290,15 @@ finish( result )
 		maps\mp\myers4\_host::beginChange( next );
 		println( "Myers4: changing map from " + getdvar( "mapname" ) + " to " + next );
 		// A physical private match has been observed to disconnect on the
-		// raw map command. Try the native server rotation handoff instead.
+		// raw map command; map_rotate also timed out on hardware.
+		// Try the script-level map handoff with persistent player state.
 		// "engine" also allows an offline guest to exercise this same path.
 		engineRotation = level.m4.cfg.map_rotation == "engine" ||
 			( getdvarint( "onlinegame" ) == 1 && getdvarint( "xblive_privatematch" ) == 1 );
 		if ( engineRotation )
 		{
-			maps\mp\myers4\_host::prepareEngineRotation( next );
-			println( "Myers4: native map_rotate requested for " + next );
-			exec( "map_rotate" );
+			println( "Myers4: script map requested for " + next );
+			map( next, true );
 		}
 		else
 			exec( "map " + next );

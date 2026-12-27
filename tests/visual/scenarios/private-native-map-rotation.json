@@ -1,8 +1,8 @@
 {
   "id": "private-native-map-rotation",
   "kind": "in-engine-gameplay-and-hardware-regression",
-  "fixture": "Exact candidate CoD4 TU4 + CoD Xe r351 with map_rotation=rotate; Xbox 360 private host and independent stock guest",
-  "initial_state": "Backlot, two consoles connected, actual Myers4 round started; same-map restart baseline separately confirmed",
+  "fixture": "Exact script-map candidate CoD4 TU4 + CoD Xe r351 with map_rotation=rotate; Xbox 360 private host and independent stock guest",
+  "initial_state": "Backlot, two consoles connected, actual Myers4 round started; same-map restart baseline separately confirmed; earlier map_rotate candidate timed out",
   "checkpoints": [
     {
       "id": "native-rotation-win",
@@ -37,7 +37,7 @@
     }
   ],
   "not_covered": [
-    "An offline emulator or simulated command dispatch does not establish private Xbox LIVE session persistence",
+    "An offline emulator or simulated script map dispatch does not establish private Xbox LIVE session persistence",
     "A same-map fallback is not a cross-map pass"
   ],
   "failure_evidence": [
