@@ -502,17 +502,27 @@ def test_private_match_clears_postgame_before_next_map(monkeypatch) -> None:
         maps="mp_backlot,mp_crash",
     )
     world.hunt("Alice", "Bob")
+    world.engine.dvars["sv_maprotation"] = "map mp_bog"
+    world.engine.dvars["sv_maprotationcurrent"] = "map mp_vacant"
     observed = []
-    original_exec = world.engine.exec
+    original_map = world.engine.script_map
 
-    def observe(command: str) -> None:
-        observed.append((command, world.engine.vm.game["state"]))
-        original_exec(command)
+    def observe(target: str, preserve: int) -> None:
+        observed.append((target, preserve, world.engine.vm.game["state"],
+                         world.engine.dvars["sv_maprotation"],
+                         world.engine.dvars["sv_maprotationcurrent"]))
+        original_map(target, preserve)
 
-    monkeypatch.setattr(world.engine, "exec", observe)
+    monkeypatch.setattr(world.engine, "script_map", observe)
     world.knife(world.humans()[0], world.hunter())
     world.until(lambda: len(world.engine.levels_loaded) == 2)
-    assert observed == [("map mp_crash", "playing")]
+    assert observed == [("mp_crash", 1, "playing", "map mp_bog", "map mp_vacant")]
+    assert world.engine.console == []
+    assert world.engine.dvars["sv_maprotation"] == "map mp_bog"
+    assert world.engine.dvars["sv_maprotationcurrent"] == "map mp_vacant"
+    assert world.engine.dvars.get("m4_engine_rotation_pending", "0") == "0"
+    assert world.engine.dvars["onlinegame"] == "1"
+    assert world.engine.dvars["xblive_privatematch"] == "1"
     assert world.engine.levels_loaded == ["mp_backlot", "mp_crash"]
     world.wait_phase("GRACE")
     assert world.status()["map"] == "mp_crash"
@@ -553,3 +563,35 @@ def test_private_solo_restart_creates_one_fresh_bot() -> None:
     world.wait_phase("GRACE")
     assert len(world.bots()) == 1 and world.bots()[0] is not old
     assert world.engine.console == []
+
+def test_private_native_rotation_no_handoff_falls_back_to_verified_restart() -> None:
+    world = World(
+        dvars={"onlinegame": "1", "xblive_privatematch": "1",
+               "sv_maprotation": "map mp_bog", "sv_maprotationcurrent": "map mp_vacant"},
+        allow_private_lobbies=1, mapname="mp_backlot", maps="mp_backlot,mp_crash",
+    )
+    world.hunt("Alice", "Bob")
+    world.command("set_next_map", map_id="mp_crash")
+    world.engine.map_change_fails = True
+    world.knife(world.humans()[0], world.hunter())
+    world.until(lambda: len(world.engine.levels_loaded) == 2)
+    assert world.engine.console == []
+    assert ("map", ("mp_crash", 1)) in world.engine.calls
+    assert world.engine.levels_loaded == ["mp_backlot", "mp_backlot"]
+    assert ("map_restart", (1,)) in world.engine.calls
+    assert world.ack("c_1") == ("rejected", "map_change_failed")
+    assert world.engine.dvars["sv_maprotation"] == "map mp_bog"
+    assert world.engine.dvars["sv_maprotationcurrent"] == "map mp_vacant"
+    assert world.engine.dvars.get("m4_engine_rotation_pending", "0") == "0"
+    world.wait_phase("GRACE")
+
+
+def test_offline_can_exercise_native_rotation_without_private_flags() -> None:
+    world = World(map_rotation="engine", mapname="mp_backlot", maps="mp_backlot,mp_crash")
+    world.hunt("Alice", "Bob")
+    world.knife(world.humans()[0], world.hunter())
+    world.until(lambda: len(world.engine.levels_loaded) == 2)
+    assert world.engine.console == []
+    assert ("map", ("mp_crash", 1)) in world.engine.calls
+    assert world.engine.levels_loaded == ["mp_backlot", "mp_crash"]
+    assert world.engine.dvars.get("onlinegame", "0") == "0"

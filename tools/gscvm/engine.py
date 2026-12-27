@@ -347,3 +347,9 @@ class Engine(BuiltinMixin):
         words = command.split()
         if len(words) == 2 and words[0].lower() in ("map", "devmap") and not self.map_change_fails:
             self._pending_map = words[1].strip('"')
+
+    def script_map(self, target: str, preserve: Value) -> None:
+        # Model script dispatch only, not the Xbox network session.
+        self.calls.append(("map", (target, preserve)))
+        if not self.map_change_fails:
+            self._pending_map = target

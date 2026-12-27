@@ -133,6 +133,12 @@ def _exec(e: Engine, obj: Value, a: list[Value]) -> Value:
     return None
 
 
+@builtin("map")
+def _map(e: Engine, obj: Value, a: list[Value]) -> Value:
+    e.script_map(a[0], a[1])
+    return None
+
+
 @builtin("map_restart")
 def _map_restart(e: Engine, obj: Value, a: list[Value]) -> Value:
     preserve = bool(a[0]) if a else False

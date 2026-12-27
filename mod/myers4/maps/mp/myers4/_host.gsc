@@ -11,6 +11,7 @@ init()
 
 	if ( level.m4.blocked )
 	{
+		restoreEngineRotation();
 		setdvar( "m4_detail", "online_blocked" );
 		level thread statusLoop();
 		return;
@@ -340,8 +341,22 @@ beginChange( target )
 	writeStatus();
 }
 
+// Clean up any pending rotation dvars left by the earlier map_rotate candidate.
+restoreEngineRotation()
+{
+	if ( getdvarint( "m4_engine_rotation_pending" ) != 1 )
+		return;
+
+	setdvar( "sv_mapRotation", getdvar( "m4_saved_rotation" ) );
+	setdvar( "sv_mapRotationCurrent", getdvar( "m4_saved_rotation_current" ) );
+	setdvar( "m4_saved_rotation", "" );
+	setdvar( "m4_saved_rotation_current", "" );
+	setdvar( "m4_engine_rotation_pending", 0 );
+}
+
 mapLoaded()
 {
+	restoreEngineRotation();
 	target = getdvar( "m4_target" );
 	if ( target == "" )
 		return;
@@ -365,6 +380,7 @@ mapLoaded()
 
 changeFailed()
 {
+	restoreEngineRotation();
 	setdvar( "m4_target", "" );
 	setdvar( "m4_detail", "map_change_failed" );
 	dropVote();

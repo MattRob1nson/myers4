@@ -1,0 +1,47 @@
+{
+  "id": "private-native-map-rotation",
+  "kind": "in-engine-gameplay-and-hardware-regression",
+  "fixture": "Exact script-map candidate CoD4 TU4 + CoD Xe r351 with map_rotation=rotate; Xbox 360 private host and independent stock guest",
+  "initial_state": "Backlot, two consoles connected, actual Myers4 round started; same-map restart baseline separately confirmed; earlier map_rotate candidate timed out",
+  "checkpoints": [
+    {
+      "id": "native-rotation-win",
+      "expected": "Host and guest observe outcome under existing match ID",
+      "screenshots": [
+        "native-rotation-host-win.png",
+        "native-rotation-guest-win.png"
+      ]
+    },
+    {
+      "id": "native-rotation-loading",
+      "expected": "Both consoles load the selected different map without lobby return",
+      "screenshots": [
+        "native-rotation-host-loading.png",
+        "native-rotation-guest-loading.png"
+      ]
+    },
+    {
+      "id": "native-rotation-retained-client",
+      "expected": "Both consoles show a fresh Myers4 round on the selected different map, same guest, no network connection error; matching map_loaded and round_start telemetry",
+      "screenshots": [
+        "native-rotation-host-next-round.png",
+        "native-rotation-guest-next-round.png"
+      ]
+    },
+    {
+      "id": "native-rotation-repeat",
+      "expected": "Three successive different-map transitions preserve the guest connection and mod",
+      "screenshots": [
+        "native-rotation-repeat-*.png"
+      ]
+    }
+  ],
+  "not_covered": [
+    "An offline emulator or simulated script map dispatch does not establish private Xbox LIVE session persistence",
+    "A same-map fallback is not a cross-map pass"
+  ],
+  "failure_evidence": [
+    "Host and guest screenshots",
+    "Last alternating status records, candidate commit and game/CoD Xe version"
+  ]
+}

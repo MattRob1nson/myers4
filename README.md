@@ -154,6 +154,8 @@ CoD Xe executes the root `mod.cfg` when Myers4 is activated. This preset is sepa
 
 The private-match setting is read each map load. Myers4 allows an online session only when the game identifies it as private and unranked. It does not change the session flags.
 
+**Map transition:** a physical test of the previous direct cross-map load returned the host to Multiplayer and disconnected the guest; the explicit same-map restart worked. The subsequent `map_rotate` candidate timed out and restarted the same map. This candidate tries the script-level `map(next,true)` handoff for private matches with default `map_rotation=rotate`. This alternative is **not yet confirmed on hardware**. If cross-map loading still disconnects, set `map_rotation=restart`, reload Myers4 and play consecutive rounds on the same map. That fallback disables next-map voting. Offline tests can use `map_rotation=engine` to exercise the script map handoff without changing session flags.
+
 ## 6. Host an Xbox Live private match
 
 1. Launch the copied CoD4 game's `default_mp.xex`.
