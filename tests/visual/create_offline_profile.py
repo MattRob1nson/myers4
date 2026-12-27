@@ -31,7 +31,9 @@ def rc4(key: bytes, data: bytes) -> bytes:
     return bytes(output)
 
 
-def account_blob(crypt_source: str) -> bytes:
+def account_blob(crypt_source: str, profile_name: str = PROFILE_NAME) -> bytes:
+    if not re.fullmatch(r"[A-Za-z0-9]{1,15}", profile_name):
+        raise ValueError("Invalid synthetic local name")
     # Read the emulator's public local-account serialization constant from
     # the same pinned upstream source as the emulator executable.
     match = re.search(r"\bkey19\s*\[\s*\]\s*=\s*\{([^}]+)\}", crypt_source)
@@ -43,7 +45,7 @@ def account_blob(crypt_source: str) -> bytes:
     # X_XAMACCOUNTINFO: 0x17C bytes, gamertag at offset 8 (UTF-16BE).
     # All flags, Xbox LIVE XUID, network fields and credentials stay zero.
     account = bytearray(0x17C)
-    name = PROFILE_NAME.encode("utf-16-be")
+    name = profile_name.encode("utf-16-be")
     account[8:8 + len(name)] = name
     plain = b"\xfd" * 8 + account
     signature = hmac.digest(key, plain, "sha1")[:16]
@@ -53,7 +55,7 @@ def account_blob(crypt_source: str) -> bytes:
     decoded = rc4(stream_key, encrypted)
     assert decoded == plain
     assert hmac.compare_digest(signature, hmac.digest(key, decoded, "sha1")[:16])
-    assert decoded[16:16 + len(name)].decode("utf-16-be") == PROFILE_NAME
+    assert decoded[16:16 + len(name)].decode("utf-16-be") == profile_name
     return signature + encrypted
 
 
@@ -61,12 +63,21 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--content-root", required=True, type=Path)
     parser.add_argument("--crypt-source", required=True, type=Path)
+    parser.add_argument("--players", type=int, choices=range(1, 5), default=1)
     args = parser.parse_args()
     profile = args.content_root / PROFILE_XUID / "FFFE07D1" / "00010000" / PROFILE_XUID / "Account"
     profile.parent.mkdir(parents=True, exist_ok=True)
     blob = account_blob(args.crypt_source.read_text(encoding="utf-8"))
     profile.write_bytes(blob)
     print(f"Provisioned {PROFILE_NAME} ({PROFILE_XUID}), local-only, SHA256 {hashlib.sha256(blob).hexdigest()}")
+    for slot in range(1, args.players):
+        xuid = f"{int(PROFILE_XUID, 16) + slot:016X}"
+        name = f"Myers4P{slot + 1}"
+        path = args.content_root / xuid / "FFFE07D1" / "00010000" / xuid / "Account"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        extra = account_blob(args.crypt_source.read_text(encoding="utf-8"), name)
+        path.write_bytes(extra)
+        print(f"Provisioned {name} ({xuid}), local-only, SHA256 {hashlib.sha256(extra).hexdigest()}")
 
 
 if __name__ == "__main__":

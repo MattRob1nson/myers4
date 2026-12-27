@@ -179,6 +179,8 @@ writeStatus()
 
 	fs_writeline( file, "end=" + seq );
 	fs_fclose( file );
+	if ( level.m4.cfg.observe_gameplay && !level.m4.blocked )
+		maps\mp\myers4\_observe::sample( seq );
 }
 
 commandLoop()

@@ -1,0 +1,13 @@
+{
+  "id": "guest-observation-spawn",
+  "kind": "observed-live-guest-data",
+  "fixture": "Exact candidate in offline Xenia, CoD Xe r351, TU4; observe_gameplay=1 only in the deterministic test configuration",
+  "checkpoints": [
+    {
+      "id": "guest-observation-spawn",
+      "expected": "Real solo grace screenshot and exact matching guest status/observation sequence: both roles at 1 HP, survivor loaded, AI weapon has no ammo",
+      "screenshots": ["S04-split-solo-round-*.png"]
+    }
+  ],
+  "not_covered": ["Physical Xbox LIVE compatibility", "Movement slowdown, mantle or other combat mechanics from this one checkpoint alone"]
+}

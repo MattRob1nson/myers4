@@ -1,0 +1,139 @@
+{
+  "id": "campaign-required",
+  "kind": "required-in-engine-campaign-matrix",
+  "checkpoints": [
+    {
+      "id": "03-myers4-listed",
+      "expected": "Actual Myers4 menu entry",
+      "screenshots": [
+        "03-myers4-listed-*.png"
+      ]
+    },
+    {
+      "id": "04-myers4-selected",
+      "expected": "Actual activated mod",
+      "screenshots": [
+        "04-myers4-selected-*.png"
+      ]
+    },
+    {
+      "id": "05-system-link-lobby",
+      "expected": "Actual LAN host lobby",
+      "screenshots": [
+        "05-system-link-lobby-*.png"
+      ]
+    },
+    {
+      "id": "06-backlot-idle-hud",
+      "expected": "Healthy Backlot IDLE; no eligible players or bots",
+      "screenshots": [
+        "06-backlot-idle-hud-*.png"
+      ]
+    },
+    {
+      "id": "07-solo-survivor-and-ai-hunter",
+      "expected": "Living real survivor and single AI hunter",
+      "screenshots": [
+        "S04-split-solo-round-*.png"
+      ]
+    },
+    {
+      "id": "08-grace-release",
+      "expected": "Same match reaches release and last-human HUD",
+      "screenshots": [
+        "08-split-hunter-released-*.png"
+      ]
+    },
+    {
+      "id": "08-grace-protected-hunter",
+      "expected": "Actual stationary hunter and no health loss during grace",
+      "screenshots": [
+        "08-grace-protected-hunter-*.png"
+      ]
+    },
+    {
+      "id": "09-ai-chase-knife-mantle",
+      "expected": "Actual AI navigation, chase, mantle, melee and no firing",
+      "screenshots": [
+        "09-ai-chase-knife-mantle-*.png"
+      ]
+    },
+    {
+      "id": "10-myers-wins",
+      "expected": "Actual hunter win and no respawn",
+      "screenshots": [
+        "10-myers-wins-*.png"
+      ]
+    },
+    {
+      "id": "11-survivor-melee-wins",
+      "expected": "Actual survivor melee win",
+      "screenshots": [
+        "11-survivor-melee-wins-*.png"
+      ]
+    },
+    {
+      "id": "12-round-timeout",
+      "expected": "Actual time-expiry outcome",
+      "screenshots": [
+        "12-round-timeout-*.png"
+      ]
+    },
+    {
+      "id": "13-two-eligible-humans",
+      "expected": "Distinct human roles, no bot and role rotation",
+      "screenshots": [
+        "13-two-eligible-humans-*.png"
+      ]
+    },
+    {
+      "id": "14-three-humans",
+      "expected": "Actual melee restrictions and last survivor exception",
+      "screenshots": [
+        "14-three-humans-*.png"
+      ]
+    },
+    {
+      "id": "15-mid-round-join",
+      "expected": "Actual joined spectator eligible next round",
+      "screenshots": [
+        "15-mid-round-join-*.png"
+      ]
+    },
+    {
+      "id": "16-leave-rejoin",
+      "expected": "Actual departure, solo bot, empty IDLE and rejoin",
+      "screenshots": [
+        "16-leave-rejoin-*.png"
+      ]
+    },
+    {
+      "id": "17-map-rotation",
+      "expected": "Real map_loaded events and HUD on deterministic map sequence",
+      "screenshots": [
+        "17-map-rotation-*.png"
+      ]
+    },
+    {
+      "id": "18-controller-command",
+      "expected": "Actual restart and set-next-map command acknowledgment and effects",
+      "screenshots": [
+        "18-controller-command-*.png"
+      ]
+    },
+    {
+      "id": "19-oldschool-pickups",
+      "expected": "Actual movement, sprint, normal human-controlled weapon ammunition and pickups, knife-only AI",
+      "screenshots": [
+        "19-oldschool-pickups-*.png"
+      ]
+    },
+    {
+      "id": "20-recovery",
+      "expected": "Actual fresh boot and host_ready, no stale telemetry",
+      "screenshots": [
+        "20-recovery-*.png"
+      ]
+    }
+  ]
+}

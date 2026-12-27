@@ -1,0 +1,421 @@
+name: Xenia Myers4 scenarios
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: xenia-scenarios-${{ github.ref }}
+  # Let the preceding exact-commit run finish so its diagnostic evidence is retained.
+  cancel-in-progress: false
+jobs:
+  boot:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - route: system-link
+            name: Myers4 Netplay isolated LAN host IDLE
+            artifact_suffix: ""
+          - route: system-link-peer
+            name: Myers4 Netplay independent LAN client campaign
+            artifact_suffix: "-system-link-peer"
+          - route: split-screen
+            name: Myers4 local split-screen player campaign
+            artifact_suffix: "-split-screen"
+          - route: split-screen-two
+            name: Myers4 two eligible local humans
+            artifact_suffix: "-split-screen-two"
+          - route: split-screen-three
+            name: Myers4 three eligible local humans
+            artifact_suffix: "-split-screen-three"
+    if: >-
+      github.event.repository.private &&
+      ((github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/xenia-myers4-scenarios')) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ startsWith(matrix.route, 'system-link') && 90 || 55 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Reclaim and verify hosted runner disk space before cache restore
+        run: |
+          set -euo pipefail
+          mkdir -p evidence-linux
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | tee evidence-linux/disk-before.txt
+          # These are preinstalled SDKs on the disposable GitHub-hosted VM.
+          # Neither Xenia nor the test uses them. Never delete the fixture,
+          # checkout, or the general tool cache (Python is still needed).
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get clean
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | tee evidence-linux/disk-after-cleanup.txt
+      - name: Install CPU Vulkan and virtual X11 display dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p evidence-linux
+          sudo apt-get update -qq
+          sudo apt-get install -y mesa-vulkan-drivers vulkan-tools xvfb xauth xdotool python3-pil tesseract-ocr tesseract-ocr-eng libgtk-3-0t64 libx11-xcb1
+          dpkg-query -W mesa-vulkan-drivers vulkan-tools xvfb xdotool python3-pil tesseract-ocr tesseract-ocr-eng libgtk-3-0t64 > evidence-linux/dependencies.txt
+          uname -a > evidence-linux/runner.txt
+      - name: Verify available space for compressed and extracted cache
+        run: |
+          set -euo pipefail
+          sudo apt-get clean
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | tee evidence-linux/disk-before-restore.txt
+          # Cache restore can temporarily require both the 6.52 GB archive
+          # and 6.94 GB extracted data, plus emulator and shader cache.
+          # Require at least 18 GiB free before starting the restore.
+          for dir in "$GITHUB_WORKSPACE" "$RUNNER_TEMP"; do
+            available=$(df -B1 --output=avail "$dir" | tail -1 | tr -d ' ')
+            if (( available < 18 * 1024 * 1024 * 1024 )); then
+              echo "::error::Insufficient disk space for fixture restore in $dir: $available bytes"
+              exit 1
+            fi
+          done
+      - name: Restore exact prepared private fixture
+        uses: actions/cache/restore@v4
+        with:
+          path: fixture
+          key: cod4-tu4-prepared-v1
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Record disk usage after fixture restore
+        if: always()
+        run: df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | tee evidence-linux/disk-after-restore.txt
+      - name: Restore pinned public Xenia runtime
+        id: xenia_runtime
+        uses: actions/cache/restore@v4
+        with:
+          path: xenia-runtime-cache
+          key: xenia-canary-runtime-9f27f98-pinned-v1
+      - name: Verify or acquire pinned Xenia runtime
+        run: bash tests/visual/prepare-xenia-runtime.sh
+      - name: Cache verified public Xenia runtime
+        if: steps.xenia_runtime.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: xenia-runtime-cache
+          key: xenia-canary-runtime-9f27f98-pinned-v1
+      - name: Prepare pinned native emulator, title update and offline profile
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/xenia-linux-guest"
+          mkdir -p "$root/content/0000000000000000/415607E6/000B0000"
+          archive="$GITHUB_WORKSPACE/xenia-runtime-cache/xenia_canary_linux.AppImage"
+          test -x "$archive"
+          (cd "$root" && "$archive" --appimage-extract > /dev/null)
+          test -x "$root/squashfs-root/AppRun"
+          tu="fixture/tu/TU_10LC1V6_0000004000000.0000000000101"
+          cp "$tu" "$root/content/0000000000000000/415607E6/000B0000/"
+          cp "$GITHUB_WORKSPACE/xenia-runtime-cache/xenia-account-format.cc" "$root/xenia-account-format.cc"
+          python3 tests/visual/create_offline_profile.py --content-root "$root/content" --crypt-source "$root/xenia-account-format.cc" --players 4
+          profile="$root/content/E030000000000004/FFFE07D1/00010000/E030000000000004/Account"
+          echo "802f8c7760b862f502c1a126b8562db27c8ff0dd6ce795e8e2703439e57882d9  $profile" | sha256sum -c -
+          cat > "$root/xenia-canary.config.toml" <<'TOML'
+          [GPU]
+          gpu = "vulkan"
+          [Vulkan]
+          vulkan_device = 0
+          [APU]
+          apu = "sdl"
+          [HID]
+          hid = "sdl"
+          keyboard_mode = 0
+          [HID.Key]
+          keybind_a = "J"
+          keybind_b = "B"
+          keybind_dpad_down = "N"
+          keybind_dpad_up = "H"
+          [General]
+          discord = false
+          allow_plugins = true
+          apply_patches = true
+          allow_game_relative_writes = true
+          [Profiles]
+          logged_profile_slot_0_xuid = "E030000000000004"
+          logged_profile_slot_1_xuid = "E030000000000005"
+          logged_profile_slot_2_xuid = "E030000000000006"
+          logged_profile_slot_3_xuid = "E030000000000007"
+          [Kernel]
+          apply_title_update = true
+          allow_incompatible_title_update = false
+          [Logging]
+          log_level = 2
+          flush_log = true
+          TOML
+          python3 - "$profile" "$tu" <<'PY'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          def sha(p):
+              with open(p, "rb") as f:
+                  return hashlib.file_digest(f, "sha256").hexdigest()
+          data = dict(scenario="myers4-scenario-campaign", commit=__import__("subprocess").check_output(["git","rev-parse","HEAD"],text=True).strip(),
+                      run_id=os.environ["GITHUB_RUN_ID"], fixture="cod4-tu4-prepared-v1",
+                      emulator="9f27f98", renderer="native Vulkan Mesa lavapipe",
+                      audio="SDL3 timed dummy", input_driver="SDL3 virtual gamepads",
+                      profile_name="Myers4", offline_profile_xuid="E030000000000004",
+                      profile_sha256=sha(sys.argv[1]), tu4_sha256=sha(sys.argv[2]),
+                      default_mp_sha256=sha("fixture/game/default_mp.xex"),
+                      manifest_sha256=sha("fixture/manifest.sha256"),
+                      input="launch default_mp.xex with CoD Xe r351; F12 guest screenshot",
+                      checkpoint="TU4 patch, local profile, plugin-loader success and OCR-confirmed Mods menu")
+          Path("evidence-linux/scenario.json").write_text(json.dumps(data, indent=2))
+          PY
+      - name: Restore prepared CoD Xe IW3 fastfiles
+        id: fastfiles
+        uses: actions/cache/restore@v4
+        with:
+          path: codxe-fastfiles
+          key: codxe-iw3-fastfiles-v0.1.0-required-v1
+      - name: Prepare only the two required official fastfiles (cache miss)
+        if: steps.fastfiles.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          # The official CDN did not return the expected HTTP 206 range
+          # response in run 51948488555. Fetch the versioned mod package
+          # once, extract only the required zone entries, then delete it.
+          archive="$RUNNER_TEMP/codxe-iw3-fastfiles-v0.1.0.zip"
+          trap 'rm -f "$archive"' EXIT
+          available=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -1 | tr -d ' ')
+          test "$available" -ge $((10 * 1024 * 1024 * 1024))
+          curl --fail --location --retry 3 --max-time 300 --max-filesize 8589934592 \
+            'https://downloads.codxenon.dev/codxe-iw3-fastfiles-v0.1.0.zip' -o "$archive"
+          python3 - "$archive" <<'PY'
+          import hashlib
+          import sys
+          import zipfile
+          from pathlib import Path, PurePosixPath
+
+          wanted = ("codxe_common_mp.ff", "codxe_ui_mp.ff")
+          out = Path("codxe-fastfiles")
+          out.mkdir(exist_ok=True)
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              for name in wanted:
+                  members = [member for member in archive.infolist()
+                             if PurePosixPath(member.filename).parts[-3:] == ("_codxe", "zone", name)]
+                  if len(members) != 1:
+                      raise RuntimeError(f"Expected exactly one official {name}, found {len(members)}")
+                  member = members[0]
+                  if not 0 < member.file_size <= 256 * 1024 * 1024:
+                      raise RuntimeError(f"Unexpected fastfile size: {name}")
+                  # ZipFile.open verifies CRC; use our own destination basename.
+                  with archive.open(member) as src, (out / name).open("wb") as dst:
+                      while chunk := src.read(1024 * 1024):
+                          dst.write(chunk)
+                  print(f"Prepared {name}: {member.file_size} bytes")
+          with (out / "SHA256SUMS").open("w") as manifest:
+              for name in wanted:
+                  with (out / name).open("rb") as handle:
+                      digest = hashlib.file_digest(handle, "sha256").hexdigest()
+                  manifest.write(f"{digest}  {name}\n")
+          PY
+      - name: Verify and install fastfiles into disposable game copy
+        run: |
+          set -euo pipefail
+          # Hashes obtained from official v0.1.0 in run 51950128840.
+          (cd codxe-fastfiles && sha256sum --strict -c SHA256SUMS)
+          (cd codxe-fastfiles && printf '%s\n' \
+            '8e9be35e1a16691aaf7b3aebeeb6f81de3d60deb6050ea9e096ca10181f21973  codxe_common_mp.ff' \
+            '175c1cb6f1bbf1f1dc1a7ffee0372f510a31986d9577d500e6760aaadaa61ac0  codxe_ui_mp.ff' | sha256sum --strict -c -)
+          mkdir -p fixture/game/_codxe/zone evidence-linux
+          for file in codxe_common_mp.ff codxe_ui_mp.ff; do
+            test -s "codxe-fastfiles/$file"
+            test ! -e "fixture/game/_codxe/zone/$file"
+            install -m 0644 "codxe-fastfiles/$file" "fixture/game/_codxe/zone/$file"
+          done
+          cp codxe-fastfiles/SHA256SUMS evidence-linux/codxe-fastfiles-sha256.txt
+          printf '%s\n' 'Official CoD Xe IW3 fastfiles v0.1.0; compatibility with r351 is under test' > evidence-linux/codxe-fastfiles-source.txt
+      - name: Save verified required fastfiles separately from game fixture
+        if: steps.fastfiles.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: codxe-fastfiles
+          key: codxe-iw3-fastfiles-v0.1.0-required-v1
+      - name: Restore pinned public CoD Xe dependency
+        uses: actions/cache/restore@v4
+        id: codxe_plugin
+        with:
+          path: codxe-r351-cache
+          key: codxe-r351-c06148c3-985ccf05-v1
+      - name: Install pinned CoD Xe integration dependencies and build Myers4 from this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/visual/install-codxe.sh
+      - name: Apply deterministic test-only round settings
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCFG'
+          import hashlib
+          import json
+          from pathlib import Path
+          mod = Path("fixture/game/_codxe/mods/myers4")
+          cfg = mod / "config/myers4.cfg"
+          original = cfg.read_bytes()
+          values = dict(line.split("=", 1) for line in original.decode().splitlines())
+          overrides = dict(round_seconds="60", grace_seconds="8", status_interval="1",
+                           maps="mp_backlot,mp_crash", map_rotation="rotate", observe_gameplay="1")
+          assert all(key in values for key in overrides)
+          values.update(overrides)
+          cfg.write_text("".join(f"{key}={value}\n" for key,value in values.items()))
+          manifest = mod / "MANIFEST.sha256"
+          lines = manifest.read_text().splitlines()
+          assert sum(line.endswith("  config/myers4.cfg") for line in lines) == 1
+          digest = hashlib.sha256(cfg.read_bytes()).hexdigest()
+          manifest.write_text("".join((digest + "  config/myers4.cfg" if line.endswith("  config/myers4.cfg") else line) + "\n" for line in lines))
+          evidence = Path("evidence-linux")
+          (evidence / "scenario-config.txt").write_bytes(cfg.read_bytes())
+          (evidence / "scenario-config-provenance.json").write_text(json.dumps({
+              "original_sha256": hashlib.sha256(original).hexdigest(),
+              "fixture_sha256": digest, "overrides": overrides,
+              "fixture_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+          }, indent=2))
+          PYCFG
+          python3 mod/build/build_mod.py verify fixture/game/_codxe/mods/myers4
+      - name: Save verified CoD Xe plugin and config (no game files)
+        if: steps.codxe_plugin.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: codxe-r351-cache
+          key: codxe-r351-c06148c3-985ccf05-v1
+      - name: Restore pinned LAN-capable native Xenia Netplay
+        if: startsWith(matrix.route, 'system-link')
+        uses: actions/cache/restore@v4
+        id: netplay
+        with:
+          path: netplay-cache
+          key: xenia-netplay-linux-29a0f109b3f60900-shared-unwind-v1
+      - name: Acquire and verify LAN-capable emulator and provenance
+        if: startsWith(matrix.route, 'system-link')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYERS4_NETPLAY_ACQUIRE_ONLY: "1"
+        run: |
+          bash tests/visual/prepare-netplay.sh
+          cp netplay-evidence/* evidence-linux/
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("evidence-linux/scenario.json")
+          data=json.loads(p.read_text())
+          data["emulator"]="AdrianCassar/xenia-canary@29a0f109b3f60900c6f557774c86d67a2a6596d0"
+          data["emulator_binary_sha256"]=Path("netplay-cache/binary.sha256").read_text().strip()
+          data["network_mode"]="LAN (1), isolated network namespaces, no default route, loopback API"
+          p.write_text(json.dumps(data,indent=2))
+          PY
+      - name: Save verified native Netplay emulator
+        if: startsWith(matrix.route, 'system-link') && steps.netplay.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: netplay-cache
+          key: xenia-netplay-linux-29a0f109b3f60900-shared-unwind-v1
+      - name: Restore verified public System Link patch
+        uses: actions/cache/restore@v4
+        id: systemlink_patch
+        with:
+          path: codxe-systemlink-cache
+          key: codxe-systemlink-3af9af13c329521d-v1
+      - name: Install pinned upstream offline System Link host patch only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/visual/install-systemlink.sh
+      - name: Save verified System Link patch separately from fixture
+        if: steps.systemlink_patch.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: codxe-systemlink-cache
+          key: codxe-systemlink-3af9af13c329521d-v1
+      - name: Prepare normal Linux virtual controller input
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y python3-evdev iproute2 iputils-ping gdb
+          if [[ ! -c /dev/uinput ]]; then sudo modprobe uinput; fi
+          test -c /dev/uinput
+          sudo chmod a+rw /dev/uinput
+          printf '%s\n' 'SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Myers4 CI Controller *", MODE="0666"' | sudo tee /etc/udev/rules.d/99-myers4-ci-input.rules
+          sudo udevadm control --reload-rules
+      - name: Run Myers4 scenario campaign
+        env:
+          MYERS4_CAMPAIGN_ROUTE: ${{ matrix.route }}
+        run: xvfb-run -a -s '-screen 0 1280x900x24' bash tests/visual/xenia-myers4-scenarios.sh
+      - name: Verify screenshot hashes and index actual checkpoint evidence
+        if: always()
+        run: python3 tests/visual/scenarios/summarize_campaign.py evidence-linux >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload private diagnostics and guest screenshots
+        id: upload_screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xenia-scenarios-${{ github.event.pull_request.head.sha || github.sha }}${{ matrix.artifact_suffix }}
+          path: evidence-linux/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Link downloadable evidence in the job summary
+        if: always() && steps.upload_screenshots.outcome == 'success'
+        run: printf '\n[Download private scenario screenshots and logs](%s)\n' "${{ steps.upload_screenshots.outputs.artifact-url }}" >> "$GITHUB_STEP_SUMMARY"
+  virtual-input:
+    name: Hosted Linux virtual controller capability
+    if: >-
+      github.event.repository.private &&
+      ((github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/xenia-myers4-scenarios')) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Prepare four virtual gamepads (no game fixture)
+        run: |
+          set -euo pipefail
+          mkdir -p input-evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-evdev
+          if [[ ! -c /dev/uinput ]]; then sudo modprobe uinput; fi
+          test -c /dev/uinput
+          sudo chmod a+rw /dev/uinput
+          printf '%s\n' 'SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Myers4 CI Controller *", MODE="0666"' | sudo tee /etc/udev/rules.d/99-myers4-ci-input.rules
+          sudo udevadm control --reload-rules
+          /usr/bin/python3 tests/visual/scenarios/check_virtual_pads.py input-evidence
+      - name: Upload controller capability evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xenia-input-capability-${{ github.event.pull_request.head.sha || github.sha }}
+          path: input-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+
+  campaign-evidence:
+    name: Verify complete in-engine scenario matrix
+    needs: [boot, virtual-input]
+    if: ${{ always() && !cancelled() && needs.boot.result != 'skipped' && needs.virtual-input.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: xenia-scenarios-${{ github.event.pull_request.head.sha || github.sha }}*
+          path: verified-visual-evidence
+          merge-multiple: false
+      - name: Verify every required real-game checkpoint
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-pil
+          /usr/bin/python3 tests/visual/scenarios/verify_visual_evidence_selftest.py
+          /usr/bin/python3 tests/visual/scenarios/verify_visual_evidence.py \
+            --artifacts verified-visual-evidence --sha "$CANDIDATE_SHA" \
+            --run-id "$RUN_ID" --manifests-json '["tests/visual/scenarios/campaign-required.json","tests/visual/scenarios/06-real-status-crlf.json","tests/visual/scenarios/lobby-preset-on-mod-selection.json","tests/visual/scenarios/nonlethal-firearms-and-knife-finale.json","tests/visual/scenarios/guest-observation-spawn.json","tests/visual/scenarios/independent-lan-peer.json"]'
